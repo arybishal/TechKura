@@ -250,4 +250,28 @@ class TechKuraTest {
         val diffs = CompareSpec.differences(sections)
         assertTrue(diffs.all { s -> s.rows.all { it.va != it.vb } })
     }
+
+    /** Regression v1.1.1: update download failed silently. Redirects
+     *  (GitHub 302 -> release-assets), progress and per-stage error
+     *  messages are pure helpers so they stay testable. */
+    @Test fun updateRedirectProgressAndErrors() {
+        assertTrue(Updater.isRedirect(302))
+        assertTrue(Updater.isRedirect(307))
+        assertFalse(Updater.isRedirect(200))
+        assertEquals("https://release-assets.githubusercontent.com/x/TechKura.apk",
+            Updater.resolveRedirect(
+                "https://github.com/arybishal/TechKura/releases/download/v1.1.1/TechKura.apk",
+                "https://release-assets.githubusercontent.com/x/TechKura.apk"))
+        assertEquals("https://github.com/other/TechKura.apk",
+            Updater.resolveRedirect("https://github.com/a/b", "/other/TechKura.apk"))
+        assertNull(Updater.resolveRedirect("https://github.com/a", null))
+        assertNull(Updater.resolveRedirect("https://github.com/a", "  "))
+        assertEquals(50, Updater.progressPercent(500, 1000))
+        assertEquals(100, Updater.progressPercent(2000, 1000))
+        assertEquals(-1, Updater.progressPercent(500, -1))
+        assertTrue(Updater.httpErrorMessage(404).contains("404"))
+        assertTrue(Updater.httpErrorMessage(403).contains("browser"))
+        assertTrue(Updater.httpErrorMessage(503).contains("503"))
+        assertTrue(Updater.recentFeatures.first().contains("v1.1.1"))
+    }
 }
