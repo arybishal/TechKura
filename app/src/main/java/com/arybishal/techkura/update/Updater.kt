@@ -24,6 +24,7 @@ object Updater {
     const val MANIFEST_URL = "https://api.github.com/repos/arybishal/TechKura/releases/latest"
 
     val recentFeatures = listOf(
+        "Fixed: app not opening on launch (v1.0.1)",
         "Live tech & AI news with full in-app article reader",
         "24 phones: full specs, scores, pros & cons",
         "Side-by-side compare + camera comparison",
