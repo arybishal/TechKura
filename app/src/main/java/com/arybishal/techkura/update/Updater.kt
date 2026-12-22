@@ -24,13 +24,15 @@ object Updater {
     const val MANIFEST_URL = "https://api.github.com/repos/arybishal/TechKura/releases/latest"
 
     val recentFeatures = listOf(
-        "Fixed: app not opening on launch (v1.0.1)",
+        "New AI section: Today in AI, model launches, research, tools, policy (v1.1.0)",
+        "Offline reading: 150 tech + 150 AI articles saved, latest 30 days only",
+        "Device Specification: full 15-section spec sheets, works offline",
+        "Compare any phone: search or fetch live from web, differences-only, save offline",
+        "My Devices: price watch with history and drop/increase alerts",
+        "Notifications inbox: price, AI launch, upcoming phone and update alerts",
         "Live tech & AI news with full in-app article reader",
-        "24 phones: full specs, scores, pros & cons",
-        "Side-by-side compare + camera comparison",
         "Country-wise prices with stores (Nepal, UAE, India, Qatar, Saudi Arabia, Malaysia)",
         "Deals, EMI & customs calculators, AI Phone Finder",
-        "Onboarding with country choose + Settings country change",
         "Auto update check on open with Recent features popup",
     )
 
