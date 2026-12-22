@@ -24,6 +24,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import com.arybishal.techkura.data.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -33,12 +36,17 @@ private fun todayLabel(): String =
     SimpleDateFormat("d MMM yyyy", Locale.ENGLISH).format(Date())
 
 @Composable
-fun PhonesScreen(state: AppState) {
+fun PhonesScreen(state: AppState, deviceSpecMode: Boolean = false) {
     var query by remember { mutableStateOf("") }
     var brand by remember { mutableStateOf("All") }
     var sort by remember { mutableStateOf("Score") }
-    val brands = listOf("All") + PhoneData.brands
-    var list = PhoneData.all.filter {
+    var fetching by remember { mutableStateOf(false) }
+    var fetchError by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    // Built-in + web-fetched phones, both cached on-device for offline use.
+    val allPhones = PhoneData.enriched + state.webPhones.values
+    val brands = listOf("All") + allPhones.map { it.brand }.distinct().sorted()
+    var list = allPhones.filter {
         (brand == "All" || it.brand == brand) &&
             (query.isBlank() || it.name.contains(query, true) || it.brand.contains(query, true) ||
                 it.chipset.contains(query, true))
@@ -51,8 +59,9 @@ fun PhonesScreen(state: AppState) {
         else -> list.sortedByDescending { it.score }
     }
     Column(Modifier.fillMaxSize()) {
+        if (deviceSpecMode) ScreenTopBar(state, "Device Specification")
         OutlinedTextField(
-            value = query, onValueChange = { query = it },
+            value = query, onValueChange = { query = it; fetchError = null },
             placeholder = { Text("Search phones, brands, chips…") },
             leadingIcon = { Icon(Icons.Search, null, tint = TK.Muted) },
             singleLine = true,
@@ -82,9 +91,36 @@ fun PhonesScreen(state: AppState) {
                 }
             }
         }
-        Text("${list.size} phones · prices in ${state.country.name} (${state.country.currency})",
+        Text("${list.size} phones · prices in ${state.country.name} (${state.country.currency}) · " +
+            "specs saved offline, auto-refresh when online",
             style = MaterialTheme.typography.bodySmall, color = TK.Muted,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+        if (query.isNotBlank()) {
+            Button(onClick = {
+                fetching = true; fetchError = null
+                scope.launch {
+                    val phone = withContext(Dispatchers.IO) { WebPhone.fetch(query) }
+                    fetching = false
+                    if (phone != null) {
+                        state.rememberWebPhone(phone)
+                        state.overlay = Overlay.PhoneDetail(phone.id)
+                    } else {
+                        fetchError = "Couldn't fetch \"$query\" from the web. " +
+                            "Check the name and internet, then try again."
+                    }
+                }
+            }, enabled = !fetching,
+                colors = ButtonDefaults.buttonColors(containerColor = TK.Red),
+                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
+                    .height(46.dp)) {
+                Text(if (fetching) "Fetching live data…" else "Fetch \"$query\" from web")
+            }
+            fetchError?.let {
+                Text(it, color = TK.Red, style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+            }
+        }
         LazyColumn(Modifier.fillMaxSize()) {
             items(list) { phone -> PhoneRow(state, phone) }
         }
@@ -96,9 +132,13 @@ fun PhoneRow(state: AppState, phone: Phone) {
     Row(Modifier.fillMaxWidth().background(Color.White)
         .clickable { state.overlay = Overlay.PhoneDetail(phone.id) }
         .padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(56.dp).clip(RoundedCornerShape(10.dp)).background(TK.ChipBg),
-            contentAlignment = Alignment.Center) {
-            Icon(Icons.Phone, null, tint = TK.Navy, modifier = Modifier.size(28.dp))
+        if (phone.imageUrl != null) {
+            NetImage(phone.imageUrl, Modifier.size(56.dp).clip(RoundedCornerShape(10.dp)))
+        } else {
+            Box(Modifier.size(56.dp).clip(RoundedCornerShape(10.dp)).background(TK.ChipBg),
+                contentAlignment = Alignment.Center) {
+                Icon(Icons.Phone, null, tint = TK.Navy, modifier = Modifier.size(28.dp))
+            }
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
@@ -115,7 +155,7 @@ fun PhoneRow(state: AppState, phone: Phone) {
                 style = MaterialTheme.typography.bodySmall, color = TK.Muted, maxLines = 1)
             Spacer(Modifier.height(4.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(Countries.priceText(phone, state.country), color = TK.Red,
+                Text(phonePriceText(state, phone), color = TK.Red,
                     fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.titleSmall)
                 Spacer(Modifier.width(10.dp))
                 val inCompare = phone.id in state.compareIds
@@ -130,7 +170,7 @@ fun PhoneRow(state: AppState, phone: Phone) {
                     modifier = Modifier.clickable { state.toggleWatch(phone.id) }.padding(4.dp))
             }
         }
-        ScoreBadge(phone.score)
+        if (phone.score > 0) ScoreBadge(phone.score)
     }
     Hairline()
 }
@@ -148,7 +188,7 @@ fun SpecRow(label: String, value: String) {
 
 @Composable
 fun PhoneDetailScreen(state: AppState, id: String) {
-    val phone = PhoneData.byId(id) ?: run { state.overlay = null; return }
+    val phone = state.phoneById(id) ?: run { state.overlay = null; return }
     val context = LocalContext.current
     val country = state.country
     val basePrice = Countries.priceOf(phone, country)
@@ -180,35 +220,51 @@ fun PhoneDetailScreen(state: AppState, id: String) {
                         Spacer(Modifier.height(6.dp))
                         Text(phone.name, style = MaterialTheme.typography.headlineMedium, color = TK.Ink)
                         Spacer(Modifier.height(6.dp))
-                        Text(Countries.format(basePrice, country), color = TK.Red,
+                        Text(phonePriceText(state, phone), color = TK.Red,
                             style = MaterialTheme.typography.titleLarge)
-                        Text("estimated price in ${country.name} · last updated ${todayLabel()}",
+                        Text("estimated price in ${country.name} · last updated ${todayLabel()}" +
+                            if (phone.isWebFetched) " · specs fetched from web, saved offline" else "",
                             style = MaterialTheme.typography.bodySmall, color = TK.Muted)
                     }
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        ScoreBadge(phone.score)
-                        Text("SCORE", style = MaterialTheme.typography.labelSmall, color = TK.Muted)
+                    if (phone.imageUrl != null) {
+                        NetImage(phone.imageUrl,
+                            Modifier.size(92.dp).clip(RoundedCornerShape(10.dp)))
+                        Spacer(Modifier.width(12.dp))
+                    }
+                    if (phone.score > 0) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            ScoreBadge(phone.score)
+                            Text("SCORE", style = MaterialTheme.typography.labelSmall, color = TK.Muted)
+                        }
                     }
                 }
-                Spacer(Modifier.height(16.dp))
-                ScoreBar("Camera", phone.cameraScore)
-                Spacer(Modifier.height(10.dp))
-                ScoreBar("Display", phone.displayScore)
-                Spacer(Modifier.height(10.dp))
-                ScoreBar("Performance", phone.perfScore)
-                Spacer(Modifier.height(10.dp))
-                ScoreBar("Battery", phone.batteryScore)
+                if (phone.score > 0) {
+                    Spacer(Modifier.height(16.dp))
+                    ScoreBar("Camera", phone.cameraScore)
+                    Spacer(Modifier.height(10.dp))
+                    ScoreBar("Display", phone.displayScore)
+                    Spacer(Modifier.height(10.dp))
+                    ScoreBar("Performance", phone.perfScore)
+                    Spacer(Modifier.height(10.dp))
+                    ScoreBar("Battery", phone.batteryScore)
+                }
                 Spacer(Modifier.height(16.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Button(onClick = {
-                        state.toggleCompare(phone.id); state.tab = Tab.Compare; state.overlay = null
+                        // Jump into Compare with this phone preselected.
+                        state.compareIds = listOf(phone.id) +
+                            state.compareIds.filter { it != phone.id }.take(1)
+                        state.tab = Tab.Compare; state.overlay = null
                     }, colors = ButtonDefaults.buttonColors(containerColor = TK.Navy),
                         shape = RoundedCornerShape(8.dp), modifier = Modifier.weight(1f).height(48.dp)) {
                         Text("Compare")
                     }
-                    OutlinedButton(onClick = { state.toggleWatch(phone.id) },
+                    OutlinedButton(onClick = { state.addMyDevice(phone) },
                         shape = RoundedCornerShape(8.dp), modifier = Modifier.weight(1f).height(48.dp)) {
-                        Text(if (phone.id in state.watchIds) "Watching price" else "Watch price", color = TK.Navy)
+                        Text(
+                            if (state.myDevices.any { it.phone.id == phone.id })
+                                "In My Devices ✓" else "Add to My Devices",
+                            color = TK.Navy)
                     }
                 }
             }
@@ -279,170 +335,12 @@ fun PhoneDetailScreen(state: AppState, id: String) {
                 Text("Now ${Countries.format(basePrice, country)} — lowest in 6 months (estimate).",
                     style = MaterialTheme.typography.bodySmall, color = TK.Muted)
             }
-            SectionHeader("Full Specifications")
-            Column(Modifier.background(Color.White)) {
-                SpecRow("Display", phone.display)
-                SpecRow("Chipset", phone.chipset)
-                SpecRow("RAM", phone.ram)
-                SpecRow("Storage", phone.storage)
-                SpecRow("Main camera", phone.cameraMain)
-                SpecRow("Ultrawide", phone.cameraUltra)
-                SpecRow("Telephoto", phone.cameraTele)
-                SpecRow("Selfie", phone.selfie)
-                SpecRow("Battery", "${phone.batteryMah} mAh")
-                SpecRow("Charging", phone.charging)
-                SpecRow("OS", phone.os)
-                SpecRow("Weight", "${phone.weightG} g")
-                SpecRow("Released", if (phone.upcoming) phone.expected else phone.year.toString())
-            }
+            SectionHeader("Device Specification — Full")
+            SpecSections(
+                CompareSpec.sections(phone, phone,
+                    phonePriceText(state, phone), phonePriceText(state, phone)),
+                phone.name, null)
             Spacer(Modifier.height(30.dp))
-        }
-    }
-}
-
-@Composable
-fun CompareScreen(state: AppState) {
-    var cameraMode by remember { mutableStateOf(false) }
-    var pickingSlot by remember { mutableStateOf<Int?>(null) }
-    val a = state.compareIds.getOrNull(0)?.let { PhoneData.byId(it) }
-    val b = state.compareIds.getOrNull(1)?.let { PhoneData.byId(it) }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            listOf(a, b).forEachIndexed { slot, phone ->
-                Column(Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).background(Color.White)
-                    .clickable { pickingSlot = slot }.padding(14.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(Icons.Phone, null, tint = TK.Navy, modifier = Modifier.size(34.dp))
-                    Spacer(Modifier.height(8.dp))
-                    EllipsisText(phone?.name ?: "Pick phone", MaterialTheme.typography.titleSmall, 2)
-                    Text(phone?.let { Countries.priceText(it, state.country) } ?: "Tap to choose",
-                        color = TK.Red, fontWeight = FontWeight.Bold,
-                        style = MaterialTheme.typography.bodySmall)
-                    if (phone != null) { Spacer(Modifier.height(6.dp)); ScoreBadge(phone.score) }
-                }
-            }
-        }
-        Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(false to "Full Compare", true to "Camera Compare").forEach { (mode, label) ->
-                val sel = cameraMode == mode
-                Box(Modifier.clip(RoundedCornerShape(20.dp)).background(if (sel) TK.Navy else Color.White)
-                    .clickable { cameraMode = mode }.padding(horizontal = 16.dp, vertical = 9.dp)) {
-                    Text(label, color = if (sel) Color.White else TK.Ink,
-                        style = MaterialTheme.typography.labelMedium)
-                }
-            }
-        }
-        Spacer(Modifier.height(14.dp))
-        if (a == null || b == null) {
-            Text("Pick two phones to compare. Use + Compare on the Phones tab.",
-                color = TK.Muted, modifier = Modifier.padding(16.dp))
-        } else {
-            if (cameraMode) {
-                SectionHeader("Camera Scores")
-                Column(Modifier.background(Color.White).padding(16.dp)) {
-                    Text(a.name, style = MaterialTheme.typography.titleSmall, color = TK.Ink)
-                    Spacer(Modifier.height(6.dp)); ScoreBar("Camera score", a.cameraScore)
-                    Spacer(Modifier.height(14.dp))
-                    Text(b.name, style = MaterialTheme.typography.titleSmall, color = TK.Ink)
-                    Spacer(Modifier.height(6.dp)); ScoreBar("Camera score", b.cameraScore)
-                    Spacer(Modifier.height(12.dp))
-                    val winner = if (a.cameraScore >= b.cameraScore) a else b
-                    Text("Camera winner: ${winner.name} (${winner.cameraScore})",
-                        color = TK.Green, fontWeight = FontWeight.Bold)
-                }
-                CompareTable(a, b, cameraOnly = true)
-            } else {
-                val winner = if (a.score >= b.score) a else b
-                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(RoundedCornerShape(10.dp))
-                    .background(TK.Navy).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Check, null, tint = Color.White)
-                    Spacer(Modifier.width(10.dp))
-                    Text("Overall winner: ${winner.name} (${winner.score} vs ${if (winner == a) b.score else a.score})",
-                        color = Color.White, fontWeight = FontWeight.Bold)
-                }
-                Spacer(Modifier.height(14.dp))
-                CompareTable(a, b, cameraOnly = false)
-            }
-        }
-        Spacer(Modifier.height(30.dp))
-    }
-    pickingSlot?.let { slot ->
-        AlertDialog(
-            onDismissRequest = { pickingSlot = null },
-            title = { Text("Choose phone") },
-            text = {
-                LazyColumn(Modifier.heightIn(max = 420.dp)) {
-                    items(PhoneData.all) { phone ->
-                        Row(Modifier.fillMaxWidth().clickable {
-                            val ids = state.compareIds.toMutableList()
-                            while (ids.size < 2) ids.add(phone.id)
-                            ids[slot] = phone.id
-                            state.compareIds = ids.distinct().take(2)
-                                .let { if (it.size == 2) it else listOf(it[0], phone.id) }
-                            pickingSlot = null
-                        }.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(phone.name, modifier = Modifier.weight(1f), color = TK.Ink)
-                            ScoreBadge(phone.score)
-                        }
-                        Hairline()
-                    }
-                }
-            },
-            confirmButton = {},
-            dismissButton = { TextButton(onClick = { pickingSlot = null }) { Text("Cancel") } },
-            containerColor = Color.White,
-        )
-    }
-}
-
-@Composable
-fun CompareTable(a: Phone, b: Phone, cameraOnly: Boolean) {
-    data class RowData(val label: String, val va: String, val vb: String, val winner: Int) // 0 none 1 a 2 b
-    fun numWinner(x: Int, y: Int) = if (x > y) 1 else if (y > x) 2 else 0
-    val rows = if (cameraOnly) listOf(
-        RowData("Camera score", "${a.cameraScore}", "${b.cameraScore}", numWinner(a.cameraScore, b.cameraScore)),
-        RowData("Main camera", a.cameraMain, b.cameraMain, 0),
-        RowData("Ultrawide", a.cameraUltra, b.cameraUltra, 0),
-        RowData("Telephoto", a.cameraTele, b.cameraTele, 0),
-        RowData("Selfie", a.selfie, b.selfie, 0),
-    ) else listOf(
-        RowData("Overall score", "${a.score}", "${b.score}", numWinner(a.score, b.score)),
-        RowData("Camera score", "${a.cameraScore}", "${b.cameraScore}", numWinner(a.cameraScore, b.cameraScore)),
-        RowData("Display score", "${a.displayScore}", "${b.displayScore}", numWinner(a.displayScore, b.displayScore)),
-        RowData("Performance", "${a.perfScore}", "${b.perfScore}", numWinner(a.perfScore, b.perfScore)),
-        RowData("Battery score", "${a.batteryScore}", "${b.batteryScore}", numWinner(a.batteryScore, b.batteryScore)),
-        RowData("Display", a.display, b.display, 0),
-        RowData("Chipset", a.chipset, b.chipset, 0),
-        RowData("RAM / Storage", "${a.ram} / ${a.storage}", "${b.ram} / ${b.storage}", 0),
-        RowData("Main camera", a.cameraMain, b.cameraMain, 0),
-        RowData("Telephoto", a.cameraTele, b.cameraTele, 0),
-        RowData("Battery", "${a.batteryMah} mAh", "${b.batteryMah} mAh", numWinner(a.batteryMah, b.batteryMah)),
-        RowData("Charging", a.charging, b.charging, 0),
-        RowData("Weight", "${a.weightG} g", "${b.weightG} g", numWinner(b.weightG, a.weightG)),
-        RowData("OS", a.os, b.os, 0),
-    )
-    Column(Modifier.background(Color.White)) {
-        Row(Modifier.fillMaxWidth().background(TK.ChipBg).padding(horizontal = 16.dp, vertical = 10.dp)) {
-            Text("", Modifier.weight(1f))
-            Text(a.name, style = MaterialTheme.typography.labelMedium, color = TK.Navy,
-                modifier = Modifier.weight(1.2f))
-            Text(b.name, style = MaterialTheme.typography.labelMedium, color = TK.Navy,
-                modifier = Modifier.weight(1.2f))
-        }
-        rows.forEach { r ->
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 11.dp)) {
-                Text(r.label, style = MaterialTheme.typography.bodySmall, color = TK.Muted,
-                    modifier = Modifier.weight(1f))
-                Text((if (r.winner == 1) "✓ " else "") + r.va,
-                    style = MaterialTheme.typography.bodySmall,
-                    fontWeight = if (r.winner == 1) FontWeight.ExtraBold else FontWeight.Normal,
-                    color = if (r.winner == 1) TK.Green else TK.Ink, modifier = Modifier.weight(1.2f))
-                Text((if (r.winner == 2) "✓ " else "") + r.vb,
-                    style = MaterialTheme.typography.bodySmall,
-                    fontWeight = if (r.winner == 2) FontWeight.ExtraBold else FontWeight.Normal,
-                    color = if (r.winner == 2) TK.Green else TK.Ink, modifier = Modifier.weight(1.2f))
-            }
-            Hairline()
         }
     }
 }
@@ -450,7 +348,7 @@ fun CompareTable(a: Phone, b: Phone, cameraOnly: Boolean) {
 @Composable
 fun DealsScreen(state: AppState) {
     val country = state.country
-    val deals = PhoneData.all.filter { !it.upcoming }.sortedByDescending { it.dealPercent }.take(10)
+    val deals = PhoneData.enriched.filter { !it.upcoming }.sortedByDescending { it.dealPercent }.take(10)
     LazyColumn(Modifier.fillMaxSize()) {
         item { SectionHeader("Top Deals in ${country.name}") }
         items(deals) { phone ->
@@ -581,7 +479,7 @@ fun FinderScreen(state: AppState) {
         "Camera" -> p.cameraScore; "Battery" -> p.batteryScore
         "Performance" -> p.perfScore; "Display" -> p.displayScore; else -> p.score
     }
-    val results = PhoneData.all.filter { !it.upcoming && it.priceUsd <= budgetUsd }
+    val results = PhoneData.enriched.filter { !it.upcoming && it.priceUsd <= budgetUsd }
         .sortedByDescending { scoreOf(it) }.take(8)
     Column(Modifier.fillMaxSize().background(TK.Bg)) {
         Row(Modifier.fillMaxWidth().background(Color.White).padding(horizontal = 8.dp, vertical = 6.dp),
@@ -625,19 +523,35 @@ fun FinderScreen(state: AppState) {
 @Composable
 fun SavedScreen(state: AppState) {
     val savedNews = state.news.filter { it.id in state.savedIds }
-    val watched = PhoneData.all.filter { it.id in state.watchIds }
+    val watched = PhoneData.enriched.filter { it.id in state.watchIds }
     LazyColumn(Modifier.fillMaxSize()) {
+        item { ScreenTopBar(state, "Saved") }
         item {
-            Row(Modifier.fillMaxWidth().padding(16.dp).clip(RoundedCornerShape(10.dp))
-                .background(Color.White).clickable { state.overlay = Overlay.Settings }.padding(16.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Settings, null, tint = TK.Navy)
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text("Settings", style = MaterialTheme.typography.titleMedium, color = TK.Ink)
-                    Text("Country, updates, recent features", style = MaterialTheme.typography.bodySmall, color = TK.Muted)
+            Column(Modifier.padding(horizontal = 16.dp)) {
+                listOf(
+                    Triple("My Devices", "${state.myDevices.size} devices · price watch + alerts",
+                        Icons.Phone) to { state.overlay = Overlay.MyDevices },
+                    Triple("Saved Comparisons", "${state.savedComparisons.size} saved · viewable offline",
+                        Icons.Compare) to { state.tab = Tab.Compare; state.overlay = null },
+                    Triple("Notifications", "${state.unreadAlerts} unread",
+                        Icons.Bell) to { state.overlay = Overlay.Notifications },
+                    Triple("Settings", "Country, updates, offline data, recent features",
+                        Icons.Settings) to { state.overlay = Overlay.Settings },
+                ).forEach { (info, action) ->
+                    val (title, sub, icon) = info
+                    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)
+                        .clip(RoundedCornerShape(10.dp)).background(Color.White)
+                        .clickable { action() }.padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Icon(icon, null, tint = TK.Navy)
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(title, style = MaterialTheme.typography.titleMedium, color = TK.Ink)
+                            Text(sub, style = MaterialTheme.typography.bodySmall, color = TK.Muted)
+                        }
+                        Text("›", color = TK.Muted)
+                    }
                 }
-                Text("›", color = TK.Muted)
             }
         }
         item { SectionHeader("Price Watchlist") }

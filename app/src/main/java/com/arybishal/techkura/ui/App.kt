@@ -37,8 +37,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 enum class Tab(val label: String, val icon: ImageVector) {
-    Home("Home", Icons.Home), News("News", Icons.News), Phones("Phones", Icons.Phone),
-    Compare("Compare", Icons.Compare), Deals("Deals", Icons.Tag), Saved("Saved", Icons.Bookmark)
+    Home("Home", Icons.Home), AI("AI", Icons.Spark), News("News", Icons.News),
+    Phones("Phones", Icons.Phone), Compare("Compare", Icons.Compare),
+    More("More", Icons.Settings)
 }
 
 sealed interface Overlay {
@@ -46,6 +47,12 @@ sealed interface Overlay {
     data class PhoneDetail(val id: String) : Overlay
     data object Finder : Overlay
     data object Settings : Overlay
+    data object Deals : Overlay
+    data object Saved : Overlay
+    data object MyDevices : Overlay
+    data object Notifications : Overlay
+    data object DeviceSpecs : Overlay
+    data class SavedComparisonView(val comparison: SavedComparison) : Overlay
 }
 
 class AppState(val prefs: Prefs) {
@@ -61,6 +68,34 @@ class AppState(val prefs: Prefs) {
     var compareIds by mutableStateOf<List<String>>(listOf("s25u", "ip17pm"))
     var updateInfo by mutableStateOf<UpdateInfo?>(null)
     var toast by mutableStateOf<String?>(null)
+    var offlineBodyIds by mutableStateOf<Set<String>>(prefs.cachedBodies().keys)
+    var offlineBytes by mutableStateOf(prefs.offlineCacheBytes())
+    var prefetchingBodies by mutableStateOf(false)
+    var webPhones by mutableStateOf<Map<String, Phone>>(
+        prefs.webPhones().associateBy { it.id })
+    var savedComparisons by mutableStateOf(prefs.savedComparisons())
+    var alerts by mutableStateOf(prefs.alerts())
+    var myDevices by mutableStateOf(prefs.myDevices())
+    val unreadAlerts: Int get() = Alerts.unreadCount(alerts)
+
+    fun refreshAlerts() { alerts = prefs.alerts() }
+    fun refreshMyDevices() { myDevices = prefs.myDevices() }
+    fun addMyDevice(phone: Phone) {
+        val device = MyDevice(phone, country.code)
+        myDevices = PriceWatch.addDevice(myDevices, device)
+        prefs.saveMyDevices(myDevices)
+        toast = "${phone.name} added to My Devices"
+    }
+
+    fun phoneById(id: String): Phone? = PhoneData.byId(id) ?: webPhones[id]
+    fun rememberWebPhone(phone: Phone) {
+        webPhones = webPhones + (phone.id to phone)
+        prefs.saveWebPhone(phone)
+    }
+    fun refreshOfflineStats() {
+        offlineBodyIds = prefs.cachedBodies().keys
+        offlineBytes = prefs.offlineCacheBytes()
+    }
 
     fun updateCountry(c: Country) { country = c; prefs.countryCode = c.code }
     fun toggleSaved(id: String) { prefs.toggleSavedArticle(id); savedIds = prefs.savedArticles() }
@@ -78,37 +113,158 @@ suspend fun fetchNews(state: AppState) {
     state.loadingNews = true; state.newsError = null
     val results = withContext(Dispatchers.IO) {
         kotlinx.coroutines.coroutineScope {
-            Sources.all.map { src ->
+            Sources.everything.map { src ->
                 async {
                     val xml = Net.get(src.feedUrl) ?: return@async emptyList()
-                    try { Rss.parse(xml, src) } catch (_: Exception) { emptyList() }
+                    try {
+                        // Latest only per source, so one big archive feed
+                        // cannot flood the cache or slow the merge.
+                        Rss.parse(xml, src)
+                            .filter { NewsStore.isFresh(it.publishedAt, System.currentTimeMillis()) }
+                            .sortedByDescending { it.publishedAt }
+                            .take(40)
+                    } catch (_: Exception) { emptyList() }
                 }
             }.awaitAll().flatten()
         }
     }
     if (results.isNotEmpty()) {
-        val merged = results.distinctBy { it.title.lowercase().take(80) }
-            .sortedByDescending { it.publishedAt }
+        val merged = NewsStore.pruneItems(results, System.currentTimeMillis())
         state.news = merged
-        state.prefs.cacheNews(merged)
+        withContext(Dispatchers.IO) { state.prefs.cacheNews(merged) }
         state.prefs.lastNewsRefresh = System.currentTimeMillis()
     } else if (state.news.isEmpty()) {
         state.newsError = "Could not load live news. Check internet and pull refresh."
     }
     state.loadingNews = false
+    generateNewsAlerts(state)
+    prefetchArticleBodies(state)
+}
+
+/** Inbox alerts from fresh news: AI model launches + upcoming phones.
+ *  De-duplicated by key in storage, so re-refreshes never repeat them. */
+suspend fun generateNewsAlerts(state: AppState) {
+    val now = System.currentTimeMillis()
+    val incoming = mutableListOf<AlertItem>()
+    if (state.prefs.notifyAi) {
+        state.news.filter { AiClassify.isAi(it) && AiClassify.isLaunch(it) }
+            .filter { it.publishedAt >= now - 48L * 3600 * 1000 }
+            .take(5)
+            .forEach { item ->
+                incoming += AlertItem(
+                    id = "ai-${item.id}", key = "ai:${item.id}", type = "ai",
+                    title = "AI model launch",
+                    body = item.title,
+                    createdAt = item.publishedAt, targetId = item.id,
+                )
+            }
+    }
+    PhoneData.enriched.filter { it.upcoming }.forEach { phone ->
+        incoming += AlertItem(
+            id = "phone-${phone.id}", key = "phone:${phone.id}", type = "phone",
+            title = "Upcoming: ${phone.name}",
+            body = "${phone.expected} · est. ${Countries.priceText(phone, state.country)}",
+            createdAt = now, targetId = phone.id,
+        )
+    }
+    if (incoming.isNotEmpty()) {
+        withContext(Dispatchers.IO) { state.prefs.addAlerts(incoming) }
+        state.refreshAlerts()
+    }
+}
+
+/** Download full article text (text only, no images) for the newest
+ *  stories so every fetched article stays readable offline. Capped by
+ *  NewsStore rules; runs quietly in the background after each refresh. */
+suspend fun prefetchArticleBodies(state: AppState) {
+    if (state.prefetchingBodies) return
+    state.prefetchingBodies = true
+    try {
+        withContext(Dispatchers.IO) {
+            val bodies = state.prefs.cachedBodies().toMutableMap()
+            val now = System.currentTimeMillis()
+            // RSS full-text bodies are free: cache them without a download.
+            state.news.forEach { item ->
+                if (item.body.length > 400 && item.id !in bodies) {
+                    bodies[item.id] = NewsStore.CachedBody(
+                        item.body.take(NewsStore.MAX_BODY_CHARS), now)
+                }
+            }
+            val missing = state.news.filter { it.id !in bodies }
+            val todo = (missing.filter { AiClassify.isAi(it) }.take(NewsStore.MAX_AI_ITEMS) +
+                missing.filter { !AiClassify.isAi(it) }.take(NewsStore.MAX_TECH_ITEMS))
+                .sortedByDescending { it.publishedAt }
+            todo.chunked(6).forEach { batch ->
+                kotlinx.coroutines.coroutineScope {
+                    batch.map { item ->
+                        async {
+                            val html = Net.get(item.link, 20000) ?: return@async null
+                            val paras = try {
+                                ArticleExtract.extract(html).paragraphs
+                            } catch (_: Exception) { emptyList() }
+                            if (paras.isEmpty()) null
+                            else item.id to paras.joinToString("\n\n")
+                        }
+                    }.awaitAll().filterNotNull().forEach { (id, body) ->
+                        bodies[id] = NewsStore.CachedBody(
+                            body.take(NewsStore.MAX_BODY_CHARS), System.currentTimeMillis())
+                    }
+                }
+                state.prefs.saveBodies(bodies)
+            }
+            state.prefs.saveBodies(bodies)
+        }
+        state.refreshOfflineStats()
+    } catch (_: Exception) {
+    } finally {
+        state.prefetchingBodies = false
+    }
 }
 
 @Composable
-fun TechKuraApp() {
+fun TechKuraApp(open: String = "") {
     val context = LocalContext.current
-    val state = remember { AppState(Prefs(context)) }
+    val state = remember {
+        AppState(Prefs(context)).apply {
+            overlay = when (open) {
+                "mydevices" -> Overlay.MyDevices
+                "notifications" -> Overlay.Notifications
+                "settings" -> Overlay.Settings
+                else -> null
+            }
+        }
+    }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(state.onboarded) {
         if (state.onboarded) {
             launch { fetchNews(state) }
+            launch {
+                // Price check on open (throttled inside to once an hour).
+                withContext(Dispatchers.IO) { runPriceChecks(context) }
+                state.refreshAlerts(); state.refreshMyDevices()
+            }
             if (state.prefs.autoCheckUpdate) {
-                launch { state.updateInfo = Updater.check() }
+                launch {
+                    val info = Updater.check()
+                    state.updateInfo = info
+                    if (info != null && state.prefs.notifyUpdate) {
+                        val alert = AlertItem(
+                            id = "update-${info.versionName}",
+                            key = "update:${info.versionName}",
+                            type = "update",
+                            title = "TechKura v${info.versionName} available",
+                            body = info.features.take(3).joinToString(" · "),
+                            createdAt = System.currentTimeMillis(),
+                            targetId = info.versionName,
+                        )
+                        val added = withContext(Dispatchers.IO) {
+                            state.prefs.addAlerts(listOf(alert))
+                        }
+                        added.forEach { Notify.post(context, it) }
+                        state.refreshAlerts()
+                    }
+                }
             }
         }
     }
@@ -126,13 +282,20 @@ fun TechKuraApp() {
                             is Overlay.PhoneDetail -> PhoneDetailScreen(state, ov.id)
                             Overlay.Finder -> FinderScreen(state)
                             Overlay.Settings -> SettingsScreen(state)
+                            Overlay.Deals -> DealsScreen(state)
+                            Overlay.Saved -> SavedScreen(state)
+                            Overlay.MyDevices -> MyDevicesScreen(state)
+                            Overlay.Notifications -> NotificationsScreen(state)
+                            Overlay.DeviceSpecs -> PhonesScreen(state, deviceSpecMode = true)
+                            is Overlay.SavedComparisonView ->
+                                SavedComparisonScreen(state, ov.comparison)
                             null -> when (state.tab) {
                                 Tab.Home -> HomeScreen(state) { scope.launch { fetchNews(state) } }
+                                Tab.AI -> AiScreen(state) { scope.launch { fetchNews(state) } }
                                 Tab.News -> NewsScreen(state) { scope.launch { fetchNews(state) } }
                                 Tab.Phones -> PhonesScreen(state)
                                 Tab.Compare -> CompareScreen(state)
-                                Tab.Deals -> DealsScreen(state)
-                                Tab.Saved -> SavedScreen(state)
+                                Tab.More -> MoreScreen(state)
                             }
                         }
                     }
@@ -172,6 +335,19 @@ fun Masthead(state: AppState, onRefresh: () -> Unit) {
                 .padding(horizontal = 12.dp, vertical = 7.dp)) {
                 Text("${state.country.name} · ${state.country.currency}", color = Color.White,
                     style = MaterialTheme.typography.labelMedium)
+            }
+            Box {
+                IconButton(onClick = { state.overlay = Overlay.Notifications }) {
+                    Icon(Icons.Bell, contentDescription = "Notifications", tint = Color.White)
+                }
+                if (state.unreadAlerts > 0) {
+                    Box(Modifier.align(Alignment.TopEnd).padding(top = 4.dp, end = 4.dp)
+                        .clip(RoundedCornerShape(10.dp)).background(TK.Red)
+                        .padding(horizontal = 6.dp, vertical = 1.dp)) {
+                        Text("${state.unreadAlerts}", color = Color.White,
+                            style = MaterialTheme.typography.labelSmall)
+                    }
+                }
             }
             IconButton(onClick = onRefresh) {
                 Icon(Icons.Refresh, contentDescription = "Refresh live data", tint = Color.White)
@@ -292,7 +468,22 @@ fun NewsRow(state: AppState, item: NewsItem, showThumb: Boolean = true) {
                 EllipsisText(item.summary, MaterialTheme.typography.bodySmall, 2, TK.Muted)
             }
             Spacer(Modifier.height(6.dp))
-            Text(timeAgo(item.publishedAt), style = MaterialTheme.typography.bodySmall, color = TK.Muted)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(timeAgo(item.publishedAt), style = MaterialTheme.typography.bodySmall, color = TK.Muted)
+                if (AiClassify.isAi(item) && AiClassify.isLaunch(item)) {
+                    Spacer(Modifier.width(8.dp))
+                    Box(Modifier.clip(RoundedCornerShape(4.dp)).background(TK.Red)
+                        .padding(horizontal = 6.dp, vertical = 2.dp)) {
+                        Text("MODEL LAUNCH", color = Color.White,
+                            style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+                if (item.id in state.offlineBodyIds) {
+                    Spacer(Modifier.width(8.dp))
+                    Text("Offline ready", style = MaterialTheme.typography.labelSmall,
+                        color = TK.Green)
+                }
+            }
         }
         if (showThumb && item.imageUrl != null) {
             Spacer(Modifier.width(12.dp))
@@ -360,11 +551,29 @@ fun HomeScreen(state: AppState, onRefresh: () -> Unit) {
                 Text("›", color = Color.White, fontSize = 26.sp)
             }
         }
+        item {
+            val digest = AiClassify.todayDigest(news)
+            val topAi = digest.topStories.firstOrNull()
+            if (topAi != null) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+                    .clip(RoundedCornerShape(10.dp)).background(Color.White)
+                    .clickable { state.tab = Tab.AI }.padding(16.dp)) {
+                    Text("TODAY IN AI" +
+                        if (digest.totalToday > 0) " · ${digest.totalToday} STORIES" else "",
+                        style = MaterialTheme.typography.labelSmall, color = TK.Red)
+                    Spacer(Modifier.height(6.dp))
+                    EllipsisText(topAi.title, MaterialTheme.typography.titleMedium, 2)
+                    Spacer(Modifier.height(4.dp))
+                    Text("Model launches, research, tools — A-to-Z AI updates ›",
+                        style = MaterialTheme.typography.bodySmall, color = TK.Muted)
+                }
+            }
+        }
         item { SectionHeader("Trending Phones", "See all") { state.tab = Tab.Phones } }
         item {
             LazyRow(contentPadding = PaddingValues(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                items(PhoneData.all.filter { !it.upcoming }.sortedByDescending { it.score }.take(8)) { phone ->
+                items(PhoneData.enriched.filter { !it.upcoming }.sortedByDescending { it.score }.take(8)) { phone ->
                     PhoneCard(state, phone)
                 }
             }
@@ -372,7 +581,7 @@ fun HomeScreen(state: AppState, onRefresh: () -> Unit) {
         item { SectionHeader("Upcoming Launches") }
         item {
             Column(Modifier.background(Color.White)) {
-                PhoneData.all.filter { it.upcoming }.forEach { phone ->
+                PhoneData.enriched.filter { it.upcoming }.forEach { phone ->
                     Row(Modifier.fillMaxWidth().clickable { state.overlay = Overlay.PhoneDetail(phone.id) }
                         .padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
@@ -456,9 +665,12 @@ fun NewsScreen(state: AppState, onRefresh: () -> Unit) {
 @Composable
 fun ArticleScreen(state: AppState, item: NewsItem) {
     val context = LocalContext.current
+    val cached = remember(item.id) { state.prefs.cachedBody(item.id) }
+    var savedAt by remember(item.id) { mutableStateOf(cached?.savedAt ?: 0L) }
     var paragraphs by remember(item.id) {
         mutableStateOf(
             when {
+                cached != null -> cached.body.split("\n\n").filter { it.isNotBlank() }
                 item.body.length > 400 -> item.body.split("\n\n").filter { it.isNotBlank() }
                 item.summary.isNotBlank() -> listOf(item.summary)
                 else -> emptyList()
@@ -466,13 +678,23 @@ fun ArticleScreen(state: AppState, item: NewsItem) {
         )
     }
     var heroImage by remember(item.id) { mutableStateOf(item.imageUrl) }
-    var loading by remember(item.id) { mutableStateOf(item.body.length <= 400) }
+    var loading by remember(item.id) {
+        mutableStateOf(cached == null && item.body.length <= 400)
+    }
     LaunchedEffect(item.id) {
-        if (item.body.length <= 400) {
+        if (cached == null && item.body.length <= 400) {
             val html = withContext(Dispatchers.IO) { Net.get(item.link, 20000) }
             if (html != null) {
                 val res = withContext(Dispatchers.Default) { ArticleExtract.extract(html) }
-                if (res.paragraphs.isNotEmpty()) paragraphs = res.paragraphs
+                if (res.paragraphs.isNotEmpty()) {
+                    paragraphs = res.paragraphs
+                    // Save for offline reading next time.
+                    withContext(Dispatchers.IO) {
+                        state.prefs.saveBody(item.id, res.paragraphs.joinToString("\n\n"))
+                    }
+                    savedAt = System.currentTimeMillis()
+                    state.refreshOfflineStats()
+                }
                 if (heroImage == null) heroImage = res.imageUrl
             }
             loading = false
@@ -503,6 +725,13 @@ fun ArticleScreen(state: AppState, item: NewsItem) {
                     style = MaterialTheme.typography.labelSmall, color = TK.Red)
                 Spacer(Modifier.height(8.dp))
                 Text(item.title, style = MaterialTheme.typography.headlineMedium, color = TK.Ink)
+                if (savedAt > 0) {
+                    Spacer(Modifier.height(8.dp))
+                    Text("Offline ready · saved " +
+                        java.text.SimpleDateFormat("HH:mm", java.util.Locale.ENGLISH)
+                            .format(java.util.Date(savedAt)),
+                        style = MaterialTheme.typography.labelMedium, color = TK.Green)
+                }
                 Spacer(Modifier.height(14.dp))
                 if (loading) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -530,6 +759,149 @@ fun ArticleScreen(state: AppState, item: NewsItem) {
                 }) { Text("Open original article", color = TK.Navy) }
                 Spacer(Modifier.height(30.dp))
             }
+        }
+    }
+}
+
+@Composable
+fun AiScreen(state: AppState, onRefresh: () -> Unit) {
+    var category by remember { mutableStateOf("All") }
+    val aiNews = remember(state.news) {
+        state.news.filter { AiClassify.isAi(it) }
+            .sortedByDescending { it.publishedAt }
+    }
+    val digest = remember(state.news) { AiClassify.todayDigest(state.news) }
+    val filtered = if (category == "All") aiNews
+        else aiNews.filter { AiClassify.category(it) == category }
+    Column(Modifier.fillMaxSize()) {
+        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(AiClassify.categories) { cat ->
+                val sel = cat == category
+                Box(Modifier.clip(RoundedCornerShape(20.dp))
+                    .background(if (sel) TK.Navy else Color.White)
+                    .clickable { category = cat }
+                    .padding(horizontal = 16.dp, vertical = 9.dp)) {
+                    Text(cat, color = if (sel) Color.White else TK.Ink,
+                        style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                }
+            }
+        }
+        if (state.loadingNews) LinearProgressIndicator(Modifier.fillMaxWidth(), color = TK.Red)
+        LazyColumn(Modifier.fillMaxSize()) {
+            if (category == "All") {
+                item {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+                        .clip(RoundedCornerShape(10.dp)).background(TK.Navy).padding(16.dp)) {
+                        Text("TODAY IN AI", style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFFB9C9DA))
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            if (digest.totalToday > 0)
+                                "${digest.totalToday} AI stories today · " +
+                                    "${digest.launchesToday.size} model launch" +
+                                    if (digest.launchesToday.size == 1) "" else "es"
+                            else "Latest AI updates from the last 24 hours",
+                            color = Color.White,
+                            style = MaterialTheme.typography.titleMedium)
+                        if (digest.byCategory.isNotEmpty()) {
+                            Spacer(Modifier.height(8.dp))
+                            Text(digest.byCategory.entries
+                                .sortedByDescending { it.value }
+                                .joinToString("  ·  ") { "${it.key} ${it.value}" },
+                                color = Color(0xFFB9C9DA),
+                                style = MaterialTheme.typography.bodySmall)
+                        }
+                        if (digest.sourcesToday.isNotEmpty()) {
+                            Spacer(Modifier.height(4.dp))
+                            Text("Sources: ${digest.sourcesToday.joinToString(", ")}",
+                                color = Color(0xFFB9C9DA),
+                                style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                }
+                if (digest.launchesToday.isNotEmpty()) {
+                    item { SectionHeader("Model Launches") }
+                    items(digest.launchesToday) { item -> NewsRow(state, item) }
+                }
+                if (digest.topStories.isNotEmpty()) {
+                    item { SectionHeader("Top AI Stories") }
+                    items(digest.topStories) { item -> NewsRow(state, item) }
+                }
+                item { SectionHeader("All AI Updates") }
+            }
+            if (filtered.isEmpty() && !state.loadingNews) {
+                item {
+                    Column(Modifier.fillMaxWidth().padding(32.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("No AI stories here yet.", color = TK.Muted)
+                        Spacer(Modifier.height(12.dp))
+                        Button(onClick = onRefresh,
+                            colors = ButtonDefaults.buttonColors(containerColor = TK.Navy)) {
+                            Text("Refresh live data")
+                        }
+                    }
+                }
+            }
+            items(filtered) { item -> NewsRow(state, item) }
+            item {
+                Text("AI sources: ${Sources.ai.joinToString(", ") { it.name }} · " +
+                    "latest 30 days only · readable offline",
+                    style = MaterialTheme.typography.bodySmall, color = TK.Muted,
+                    modifier = Modifier.padding(16.dp))
+            }
+        }
+    }
+}
+
+@Composable
+fun MoreScreen(state: AppState) {
+    fun menuRow(title: String, sub: String, icon: ImageVector, action: () -> Unit) =
+        Triple(title, sub, icon) to action
+    val rows = listOf(
+        menuRow("Device Specification", "Full spec sheets, latest phones, works offline",
+            Icons.Phone) { state.overlay = Overlay.DeviceSpecs },
+        menuRow("My Devices", "Favorite devices, price watch, drop alerts",
+            Icons.Bell) { state.overlay = Overlay.MyDevices },
+        menuRow("Notifications", "${state.unreadAlerts} unread · price, AI launches, updates",
+            Icons.Bell) { state.overlay = Overlay.Notifications },
+        menuRow("Deals & Calculators", "Top deals, EMI, customs, currency", Icons.Tag) {
+            state.overlay = Overlay.Deals
+        },
+        menuRow("Saved & Watchlist", "Saved articles, watched phones, saved comparisons",
+            Icons.Bookmark) { state.overlay = Overlay.Saved },
+        menuRow("AI Phone Finder", "Budget + priority bata best phone", Icons.Spark) {
+            state.overlay = Overlay.Finder
+        },
+        menuRow("Settings", "Country, updates, offline data, recent features",
+            Icons.Settings) { state.overlay = Overlay.Settings },
+    )
+    LazyColumn(Modifier.fillMaxSize()) {
+        item { SectionHeader("More") }
+        items(rows) { (info, action) ->
+            val (title, sub, icon) = info
+            Row(Modifier.fillMaxWidth().background(Color.White)
+                .clickable { action() }.padding(horizontal = 16.dp, vertical = 16.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(44.dp).clip(RoundedCornerShape(10.dp)).background(TK.ChipBg),
+                    contentAlignment = Alignment.Center) {
+                    Icon(icon, null, tint = TK.Navy, modifier = Modifier.size(24.dp))
+                }
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(title, style = MaterialTheme.typography.titleMedium, color = TK.Ink)
+                    Text(sub, style = MaterialTheme.typography.bodySmall, color = TK.Muted)
+                }
+                Text("›", color = TK.Muted, fontSize = 22.sp)
+            }
+            Hairline()
+        }
+        item {
+            Text("TechKura ${BuildConfig.VERSION_NAME} · live data · " +
+                "${state.offlineBodyIds.size} articles saved for offline reading",
+                style = MaterialTheme.typography.bodySmall, color = TK.Muted,
+                modifier = Modifier.padding(16.dp))
         }
     }
 }
@@ -605,6 +977,55 @@ fun SettingsScreen(state: AppState) {
                 Row(Modifier.padding(vertical = 5.dp)) {
                     Text("•  ", color = TK.Red, fontWeight = FontWeight.Bold)
                     Text(f, style = MaterialTheme.typography.bodyMedium, color = TK.Ink)
+                }
+            }
+        }
+        SectionHeader("Notifications")
+        Column(Modifier.background(Color.White).padding(16.dp)) {
+            @Composable
+            fun toggleRow(title: String, sub: String, get: () -> Boolean, set: (Boolean) -> Unit) {
+                var on by remember { mutableStateOf(get()) }
+                Row(verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(vertical = 6.dp)) {
+                    Column(Modifier.weight(1f)) {
+                        Text(title, style = MaterialTheme.typography.titleSmall, color = TK.Ink)
+                        Text(sub, style = MaterialTheme.typography.bodySmall, color = TK.Muted)
+                    }
+                    Switch(checked = on, onCheckedChange = { on = it; set(it) },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Color.White, checkedTrackColor = TK.Navy))
+                }
+            }
+            toggleRow("Price alerts", "My Devices price drop / increase (1%+)",
+                { state.prefs.notifyPrice }, { state.prefs.notifyPrice = it })
+            toggleRow("AI launch alerts", "New AI model launches in your inbox",
+                { state.prefs.notifyAi }, { state.prefs.notifyAi = it })
+            toggleRow("App update alerts", "When a new TechKura version is available",
+                { state.prefs.notifyUpdate }, { state.prefs.notifyUpdate = it })
+            Text("Inbox (bell icon) records alerts even if system notifications are off.",
+                style = MaterialTheme.typography.bodySmall, color = TK.Muted)
+        }
+        SectionHeader("Offline Data")
+        Column(Modifier.background(Color.White).padding(16.dp)) {
+            val offlineAi = state.news.count {
+                it.id in state.offlineBodyIds && AiClassify.isAi(it)
+            }
+            val offlineTech = state.offlineBodyIds.size - offlineAi
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("$offlineTech tech + $offlineAi AI articles saved offline",
+                        style = MaterialTheme.typography.titleSmall, color = TK.Ink)
+                    Text("Target 150 + 150 · latest 30 days only · text only, no images · " +
+                        "using ${"%.1f".format(state.offlineBytes / 1024.0 / 1024.0)} MB",
+                        style = MaterialTheme.typography.bodySmall, color = TK.Muted)
+                }
+                OutlinedButton(onClick = {
+                    state.prefs.clearOfflineData()
+                    state.news = emptyList()
+                    state.refreshOfflineStats()
+                    state.toast = "Offline data cleared"
+                }, shape = RoundedCornerShape(8.dp)) {
+                    Text("Clear", color = TK.Red)
                 }
             }
         }
