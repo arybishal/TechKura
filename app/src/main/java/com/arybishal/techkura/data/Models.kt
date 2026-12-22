@@ -38,7 +38,10 @@ object Countries {
     fun priceText(phone: Phone, c: Country): String = format(priceOf(phone, c), c)
 }
 
-data class NewsSource(val id: String, val name: String, val feedUrl: String, val category: String)
+data class NewsSource(
+    val id: String, val name: String, val feedUrl: String, val category: String,
+    val ai: Boolean = false,
+)
 
 object Sources {
     val all = listOf(
@@ -49,6 +52,22 @@ object Sources {
         NewsSource("tc", "TechCrunch", "https://techcrunch.com/feed/", "AI"),
         NewsSource("9to5", "9to5Google", "https://9to5google.com/feed/", "Android"),
     )
+
+    /** Dedicated AI feeds, each verified returning XML on 2026-12-22.
+     *  (Anthropic has no public feed; VentureBeat AI is bot-checked.) */
+    val ai = listOf(
+        NewsSource("openai", "OpenAI", "https://openai.com/news/rss.xml", "AI", ai = true),
+        NewsSource("googleai", "Google AI", "https://blog.google/technology/ai/rss/", "AI", ai = true),
+        NewsSource("deepmind", "Google DeepMind", "https://deepmind.google/blog/rss.xml", "AI", ai = true),
+        NewsSource("hf", "Hugging Face", "https://huggingface.co/blog/feed.xml", "AI", ai = true),
+        NewsSource("mittr", "MIT Technology Review", "https://www.technologyreview.com/topic/artificial-intelligence/feed", "AI", ai = true),
+        NewsSource("decoder", "The Decoder", "https://the-decoder.com/feed/", "AI", ai = true),
+        NewsSource("arsai", "Ars Technica AI", "https://arstechnica.com/ai/feed/", "AI", ai = true),
+        NewsSource("tcai", "TechCrunch AI", "https://techcrunch.com/category/artificial-intelligence/feed/", "AI", ai = true),
+    )
+
+    val everything: List<NewsSource> get() = all + ai
+    val aiNames: Set<String> get() = ai.map { it.name }.toSet()
 }
 
 data class NewsItem(
@@ -66,7 +85,12 @@ data class Phone(
     val priceUsd: Double, val pros: List<String>, val cons: List<String>,
     val upcoming: Boolean = false, val expected: String = "",
     val imageUrl: String? = null,
+    /** Full device info beyond core fields (dimensions, IP rating, Wi-Fi…).
+     *  Missing key = unknown, UI shows "—"; never invented. */
+    val extra: Map<String, String> = emptyMap(),
 ) {
+    fun spec(key: String): String = extra[key]?.takeIf { it.isNotBlank() } ?: "—"
+    val isWebFetched: Boolean get() = id.startsWith("web:")
     val dealPercent: Int get() = 5 + (id.hashCode().mod(16)) // 5..20% seeded deal
     val oldPriceUsd: Double get() = priceUsd * 100.0 / (100 - dealPercent)
 }

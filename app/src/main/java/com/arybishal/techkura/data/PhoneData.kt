@@ -91,6 +91,55 @@ object PhoneData {
             92, 95, 93, 86, 88, 999.0, listOf("New Tensor expected"), listOf("Not launched yet"), upcoming = true, expected = "Expected Aug 2026"),
     )
 
-    fun byId(id: String): Phone? = all.firstOrNull { it.id == id }
+    /** Extra full-info fields derived from the curated strings above plus a
+     *  small verified table. Anything not known stays absent -> UI "—". */
+    private val knownExtra: Map<String, Map<String, String>> = mapOf(
+        // Verified from the live GSMArena spec page on 2026-12-22.
+        "s25u" to mapOf(
+            "dimensions" to "162.8 x 77.6 x 8.2 mm",
+            "build" to "Glass front (Gorilla Armor 2), glass back (Gorilla Glass Victus 2), titanium frame",
+            "ipRating" to "IP68 dust tight and water resistant (1.5m, 30 min)",
+            "sim" to "Nano-SIM + eSIM (max 2 at a time)",
+            "displayResolution" to "1440 x 3120 pixels (~498 ppi)",
+            "brightness" to "2600 nits (peak)",
+            "protection" to "Corning Gorilla Armor 2, DX anti-reflective coating",
+            "cpu" to "Octa-core (2x4.47 GHz Oryon V2 + 6x3.53 GHz Oryon V2)",
+            "gpu" to "Adreno 830",
+            "cardSlot" to "No",
+            "video" to "8K@24/30fps, 4K@30/60/120fps, 10-bit HDR",
+            "batteryType" to "Li-Ion 5000 mAh",
+            "network" to "GSM / CDMA / HSPA / EVDO / LTE / 5G",
+            "wifi" to "Wi-Fi 802.11 a/b/g/n/ac/6e/7, tri-band",
+            "bluetooth" to "5.4, A2DP, LE",
+            "nfc" to "Yes",
+            "usb" to "USB Type-C 3.2, DisplayPort 1.2, OTG",
+            "jack" to "No",
+            "speakers" to "Yes, with stereo speakers",
+            "updates" to "7 major OS updates",
+        ),
+    )
+
+    private fun enrich(phone: Phone): Phone {
+        val extra = mutableMapOf<String, String>()
+        Regex("""(\d{2,3})Hz""").find(phone.display)
+            ?.let { extra["refreshRate"] = "${it.groupValues[1]}Hz" }
+        when {
+            "QHD" in phone.display -> extra["displayResolution"] = "QHD+"
+            "FHD" in phone.display -> extra["displayResolution"] = "FHD+"
+        }
+        Regex("""([\d.]+W[^,]*(?:wireless|MagSafe|Qi)[^,]*)""", RegexOption.IGNORE_CASE)
+            .find(phone.charging)?.let { extra["wirelessCharging"] = it.groupValues[1].trim() }
+        phone.pros.firstOrNull { it.contains("years updates", true) }
+            ?.let { extra["updates"] = it }
+        (phone.pros + phone.cons).firstNotNullOfOrNull {
+            Regex("""IP\d{2}""").find(it)?.value
+        }?.let { extra["ipRating"] = it }
+        extra.putAll(knownExtra[phone.id] ?: emptyMap())
+        return phone.copy(extra = extra)
+    }
+
+    val enriched: List<Phone> by lazy { all.map { enrich(it) } }
+
+    fun byId(id: String): Phone? = enriched.firstOrNull { it.id == id }
     val brands: List<String> get() = all.map { it.brand }.distinct().sorted()
 }

@@ -87,7 +87,7 @@ object Rss {
     }
 
     fun decodeEntities(s: String): String {
-        var out = s.replace("&nbsp;", " ").replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">")
+        var out = s.replace("&nbsp;", " ").replace("&thinsp;", " ").replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">")
             .replace("&quot;", "\"").replace("&apos;", "'").replace("&#039;", "'").replace("&rsquo;", "’")
             .replace("&lsquo;", "‘").replace("&rdquo;", "”").replace("&ldquo;", "“")
             .replace("&hellip;", "…").replace("&mdash;", "—").replace("&ndash;", "–")
