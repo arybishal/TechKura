@@ -24,3 +24,10 @@
 - [ ] More phones / auto-refresh specs database
 - [ ] Price-drop notifications for watchlist
 - [ ] Real-device test pass (v1.0.0 crashed on launch on user phone; v1.0.1 fix pending user test)
+## v1.1.1 (2026-12-22)
+- Fixed update download failing silently: install-permission
+  (canRequestPackageInstalls) check with guided Settings screen +
+  auto-resume download on return, manual GitHub redirect handling,
+  live progress %, specific per-stage error messages, signature read
+  fallback (signingCertificateHistory), "Download in browser" fallback.
+  See RELEASE_NOTES_v1.1.1.md.

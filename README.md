@@ -6,7 +6,7 @@ Package `com.arybishal.techkura`. Download the latest APK from
 Design lock: Prototype A Light Editorial (white/grey, deep navy masthead, red accent).
 Logo lock: Red 3 (red, white K in smartphone outline + spark).
 
-## Features (v1.1.0)
+## Features (v1.1.1)
 - AI section: Today in AI digest + Model Launches / Research / Tools & Apps /
   Company / Policy & Safety, from OpenAI, Google AI, DeepMind, Hugging Face,
   MIT Technology Review, The Decoder, Ars Technica AI, TechCrunch AI feeds.
