@@ -12,22 +12,51 @@ import androidx.compose.ui.unit.dp
 private fun icon(name: String, block: ImageVector.Builder.() -> Unit): ImageVector =
     ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f).apply(block).build()
 
-private fun ImageVector.Builder.line(d: String) {
-    path(fill = SolidColor(Color.Transparent), stroke = SolidColor(Color.Black),
-        strokeLineWidth = 1.8f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round) {
-        // tiny path parser for M/L/H/V/Z absolute commands used below
+/** Tiny path parser for M/L/H/V/Z absolute commands only. Anything else
+ *  (arcs, curves, relative commands) throws — use arcTo() directly instead.
+ *  Kept pure/testable: unit tests parse every icon path + build all Icons. */
+internal object IconPath {
+    sealed interface Op {
+        data class Move(val x: Float, val y: Float) : Op
+        data class Line(val x: Float, val y: Float) : Op
+        data object Close : Op
+    }
+
+    fun parse(d: String): List<Op> {
+        val bad = d.filter { it.isLetter() && it !in "MLHVZ" }
+        require(bad.isEmpty()) { "Unsupported path command(s) '$bad' in: $d" }
         val tokens = Regex("([MLHVZ])|(-?\\d+(?:\\.\\d+)?)").findAll(d).map { it.value }.toList()
+        val ops = mutableListOf<Op>()
         var i = 0; var cmd = 'M'; var x = 0f; var y = 0f
-        fun num(): Float = tokens[i++].toFloat()
+        fun num(): Float {
+            require(i < tokens.size) { "Path ends mid-command: $d" }
+            return tokens[i++].toFloatOrNull()
+                ?: throw IllegalArgumentException("Expected number, got '${tokens[i - 1]}' in: $d")
+        }
         while (i < tokens.size) {
             val t = tokens[i]
             if (t.length == 1 && t[0] in "MLHVZ") { cmd = t[0]; i++ }
+            else require(cmd != 'Z') { "Number after Z without command in: $d" }
             when (cmd) {
-                'M' -> { x = num(); y = num(); moveTo(x, y); cmd = 'L' }
-                'L' -> { x = num(); y = num(); lineTo(x, y) }
-                'H' -> { x = num(); lineTo(x, y) }
-                'V' -> { y = num(); lineTo(x, y) }
-                'Z' -> close()
+                'M' -> { x = num(); y = num(); ops += Op.Move(x, y); cmd = 'L' }
+                'L' -> { x = num(); y = num(); ops += Op.Line(x, y) }
+                'H' -> { x = num(); ops += Op.Line(x, y) }
+                'V' -> { y = num(); ops += Op.Line(x, y) }
+                'Z' -> ops += Op.Close
+            }
+        }
+        return ops
+    }
+}
+
+private fun ImageVector.Builder.line(d: String) {
+    path(fill = SolidColor(Color.Transparent), stroke = SolidColor(Color.Black),
+        strokeLineWidth = 1.8f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round) {
+        IconPath.parse(d).forEach { op ->
+            when (op) {
+                is IconPath.Op.Move -> moveTo(op.x, op.y)
+                is IconPath.Op.Line -> lineTo(op.x, op.y)
+                IconPath.Op.Close -> close()
             }
         }
     }
@@ -48,7 +77,12 @@ object Icons {
     }
     val Back = icon("back") { line("M15 5 L8 12 L15 19") }
     val Share = icon("share") { line("M12 15 V4 M8 7.5 L12 3.5 L16 7.5 M5 12 V20 H19 V12") }
-    val Refresh = icon("refresh") { line("M19.5 12 a7.5 7.5 0 1 1 -2.2 -5.3 M19.8 3.8 V8 H15.6") }
+    val Refresh = icon("refresh") {
+        path(fill = SolidColor(Color.Transparent), stroke = SolidColor(Color.Black), strokeLineWidth = 1.8f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round) {
+            moveTo(19.5f, 12f); arcTo(7.5f, 7.5f, 0f, true, true, 17.3f, 6.7f)
+            moveTo(19.8f, 3.8f); lineTo(19.8f, 8f); lineTo(15.6f, 8f)
+        }
+    }
     val Camera = icon("camera") {
         line("M4 8 H7 L9 5.5 H15 L17 8 H20 V19 H4 Z")
         path(fill = SolidColor(Color.Transparent), stroke = SolidColor(Color.Black), strokeLineWidth = 1.8f) {
