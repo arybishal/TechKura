@@ -2,6 +2,8 @@ package com.arybishal.techkura
 
 import com.arybishal.techkura.data.*
 import com.arybishal.techkura.update.Updater
+import com.arybishal.techkura.ui.IconPath
+import com.arybishal.techkura.ui.Icons
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -78,5 +80,33 @@ class TechKuraTest {
         assertEquals(listOf("Faster news", "New phones"), info.features)
         assertTrue(info.apkUrl.endsWith("/TechKura.apk"))
         assertNull(Updater.parseRelease(json, "1.1.0"))
+    }
+
+    /** Regression: v1.0.0 Refresh icon used an SVG arc ('a') the tiny parser
+     *  could not handle -> NumberFormatException in Icons init -> app never
+     *  opened. Building every icon here exercises the parser for all paths. */
+    @Test fun allIconsBuildWithoutCrash() {
+        val all = listOf(Icons.Home, Icons.News, Icons.Phone, Icons.Compare,
+            Icons.Tag, Icons.Bookmark, Icons.Search, Icons.Back, Icons.Share,
+            Icons.Refresh, Icons.Camera, Icons.Check, Icons.Settings,
+            Icons.Bell, Icons.Calc, Icons.Spark)
+        assertEquals(16, all.size)
+        all.forEach { assertTrue(it.name, it.name.isNotBlank()) }
+    }
+
+    @Test fun iconPathParserRejectsUnsupportedCommands() {
+        // valid M/L/H/V/Z parses, H/V resolve against current point
+        val ops = IconPath.parse("M3 11 L12 4 V20 H5.5 Z")
+        assertEquals(5, ops.size)
+        assertEquals(IconPath.Op.Line(12f, 20f), ops[2])
+        assertEquals(IconPath.Op.Line(5.5f, 20f), ops[3])
+        // arc/curve/relative commands must fail loudly, not misalign tokens
+        for (bad in listOf("M19.5 12 a7.5 7.5 0 1 1 -2.2 -5.3", "M1 1 C2 2 3 3 4 4", "m1 1 l2 2")) {
+            try { IconPath.parse(bad); fail("should reject: $bad") }
+            catch (_: IllegalArgumentException) { }
+        }
+        // odd/truncated numbers must fail, not crash with NumberFormatException
+        try { IconPath.parse("M1"); fail("should reject truncated") }
+        catch (_: IllegalArgumentException) { }
     }
 }
