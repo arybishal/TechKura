@@ -9,6 +9,15 @@
   Refresh now uses arcTo; parser rejects unsupported commands; regression
   tests build all 16 icons. See RELEASE_NOTES_v1.0.1.md.
 
+## v1.1.0 (2026-12-22)
+- AI section (Today in AI, categories, launch badges, 8 verified AI feeds),
+  offline quotas 150 tech + 150 AI full-text (30-day prune, size caps),
+  Device Specification 15-section sheets, compare search + live web fetch +
+  swap/differences-only/saved offline comparisons, My Devices price watch
+  (GSMArena live price converted, honest estimate fallback, history, 1%+
+  alerts, ~6h alarm + on-open check), notifications inbox + system
+  notifications, Settings toggles. See RELEASE_NOTES_v1.1.0.md.
+
 ## Next / open
 - [x] Update hosting: GitHub Releases (arybishal/TechKura), updater wired to latest-release API
 - [ ] Live store-price refresh per country (currently converted estimates)
