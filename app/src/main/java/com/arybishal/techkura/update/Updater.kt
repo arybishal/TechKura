@@ -2,6 +2,8 @@ package com.arybishal.techkura.update
 
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import androidx.core.content.FileProvider
 import com.arybishal.techkura.BuildConfig
 import com.arybishal.techkura.data.Net
@@ -24,6 +26,8 @@ object Updater {
     const val MANIFEST_URL = "https://api.github.com/repos/arybishal/TechKura/releases/latest"
 
     val recentFeatures = listOf(
+        "Fixed update download: install-permission guide, progress %, clear errors (v1.1.1)",
+        "Download in browser fallback if in-app update fails",
         "New AI section: Today in AI, model launches, research, tools, policy (v1.1.0)",
         "Offline reading: 150 tech + 150 AI articles saved, latest 30 days only",
         "Device Specification: full 15-section spec sheets, works offline",
@@ -79,43 +83,170 @@ object Updater {
         return false
     }
 
-    fun verifyApkSignature(context: Context, file: File): Boolean {
+    /** Null = OK; otherwise the specific reason the APK was rejected. */
+    fun verifyApkDetailed(context: Context, file: File): String? {
         return try {
             val pm = context.packageManager
             val flags = android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES
-            val archive = pm.getPackageArchiveInfo(file.absolutePath, flags) ?: return false
-            if (archive.packageName != context.packageName) return false
+            val archive = pm.getPackageArchiveInfo(file.absolutePath, flags)
+                ?: return "Downloaded file is not a valid app package."
+            if (archive.packageName != context.packageName)
+                return "Downloaded package (${archive.packageName}) does not match TechKura."
             val installed = pm.getPackageInfo(context.packageName, flags)
-            fun certs(info: android.content.pm.PackageInfo): Set<String> =
-                info.signingInfo?.apkContentsSigners?.map {
+            fun certs(info: android.content.pm.PackageInfo): Set<String> {
+                val si = info.signingInfo ?: return emptySet()
+                // Archive info sometimes leaves apkContentsSigners empty on
+                // some Android versions; history carries the same cert.
+                val signers = si.apkContentsSigners?.takeIf { it.isNotEmpty() }
+                    ?: si.signingCertificateHistory ?: return emptySet()
+                return signers.map {
                     java.security.MessageDigest.getInstance("SHA-256")
                         .digest(it.toByteArray()).joinToString("") { b -> "%02x".format(b) }
-                }?.toSet() ?: emptySet()
+                }.toSet()
+            }
             val a = certs(archive); val b = certs(installed)
-            a.isNotEmpty() && a == b
+            when {
+                a.isEmpty() -> "Could not read the downloaded app's signature."
+                b.isEmpty() -> "Could not read the installed app's signature."
+                a.intersect(b).isEmpty() -> "Signature mismatch — update not trusted, install cancelled."
+                else -> null
+            }
+        } catch (e: Exception) { "Signature check failed: ${e.message ?: e.javaClass.simpleName}" }
+    }
+
+    fun verifyApkSignature(context: Context, file: File): Boolean =
+        verifyApkDetailed(context, file) == null
+
+    /** True when Android lets TechKura itself start an install (unknown-sources). */
+    fun canInstall(context: Context): Boolean =
+        try { context.packageManager.canRequestPackageInstalls() } catch (_: Exception) { false }
+
+    /** Opens Android's "Allow TechKura to install apps" settings screen. */
+    fun openInstallPermissionSettings(context: Context): Boolean = try {
+        val intent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+            Uri.parse("package:${context.packageName}"))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        context.startActivity(intent); true
+    } catch (_: Exception) {
+        try {
+            context.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true
         } catch (_: Exception) { false }
     }
 
-    suspend fun downloadAndInstall(context: Context, info: UpdateInfo): Boolean = withContext(Dispatchers.IO) {
+    /** Fallback: hand the APK link to the browser. */
+    fun openInBrowser(context: Context, info: UpdateInfo): Boolean = try {
+        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(info.apkUrl))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true
+    } catch (_: Exception) { false }
+
+    // ---- pure helpers (unit-tested) ----
+
+    fun isRedirect(code: Int): Boolean = code in intArrayOf(301, 302, 303, 307, 308)
+
+    /** Resolve a redirect Location (absolute or relative) against the current URL. */
+    fun resolveRedirect(current: String, location: String?): String? {
+        val loc = location?.trim().orEmpty()
+        if (loc.isBlank()) return null
+        return try { URL(URL(current), loc).toString() } catch (_: Exception) { null }
+    }
+
+    fun httpErrorMessage(code: Int): String = when (code) {
+        403 -> "Download blocked by server (HTTP 403). Try Download in browser."
+        404 -> "Update file not found on server (HTTP 404)."
+        429 -> "Server rate limit (HTTP 429). Wait a few minutes and retry."
+        in 500..599 -> "Server error (HTTP $code). Try again later."
+        else -> "Download failed (HTTP $code)."
+    }
+
+    /** -1 when total size is unknown. */
+    fun progressPercent(downloaded: Long, total: Long): Int =
+        if (total <= 0) -1 else ((downloaded * 100) / total).toInt().coerceIn(0, 100)
+
+    data class DownloadResult(val success: Boolean, val message: String)
+
+    /**
+     * Download with manual redirect handling (GitHub 302 -> release assets),
+     * progress callback (percent -1 = unknown, bytes so far) and a specific
+     * message for every failure stage — never a silent generic failure.
+     */
+    suspend fun downloadAndInstall(
+        context: Context, info: UpdateInfo,
+        onProgress: (percent: Int, bytes: Long) -> Unit = { _, _ -> },
+    ): DownloadResult = withContext(Dispatchers.IO) {
+        if (!canInstall(context)) return@withContext DownloadResult(false,
+            "Install permission needed: allow TechKura to install updates, then tap Update now again.")
+        val dir = File(context.cacheDir, "updates").apply { mkdirs() }
+        val file = File(dir, "TechKura-${info.versionName}.apk")
         try {
-            val dir = File(context.cacheDir, "updates").apply { mkdirs() }
-            val file = File(dir, "TechKura-${info.versionName}.apk")
-            val conn = (URL(info.apkUrl).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 20000; readTimeout = 90000
-                setRequestProperty("User-Agent", "TechKura/${BuildConfig.VERSION_NAME}")
-                instanceFollowRedirects = true
+            var url = info.apkUrl
+            var conn: HttpURLConnection? = null
+            var hops = 0
+            while (true) {
+                val c = (URL(url).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 20000; readTimeout = 90000
+                    instanceFollowRedirects = false
+                    setRequestProperty("User-Agent", "TechKura/${BuildConfig.VERSION_NAME} (Android)")
+                    setRequestProperty("Accept", "application/vnd.android.package-archive, application/octet-stream, */*")
+                }
+                val code = c.responseCode
+                if (isRedirect(code)) {
+                    val next = resolveRedirect(url, c.getHeaderField("Location"))
+                    c.disconnect()
+                    if (next == null || !next.startsWith("https://"))
+                        return@withContext DownloadResult(false, "Download redirect was invalid (HTTP $code). Try Download in browser.")
+                    if (++hops > 5)
+                        return@withContext DownloadResult(false, "Too many download redirects. Try Download in browser.")
+                    url = next; continue
+                }
+                if (code !in 200..299) {
+                    c.disconnect()
+                    return@withContext DownloadResult(false, httpErrorMessage(code))
+                }
+                conn = c; break
             }
-            if (conn.responseCode !in 200..299) return@withContext false
-            conn.inputStream.use { input -> file.outputStream().use { input.copyTo(it) } }
-            if (file.length() < 100_000 || file.length() > 300_000_000) return@withContext false
-            if (!verifyApkSignature(context, file)) { file.delete(); return@withContext false }
+            val total = conn!!.contentLengthLong
+            var downloaded = 0L
+            conn.inputStream.use { input ->
+                file.outputStream().use { out ->
+                    val buf = ByteArray(64 * 1024)
+                    while (true) {
+                        val n = input.read(buf); if (n < 0) break
+                        out.write(buf, 0, n); downloaded += n
+                        withContext(Dispatchers.Main) { onProgress(progressPercent(downloaded, total), downloaded) }
+                    }
+                }
+            }
+            conn.disconnect()
+            if (total > 0 && downloaded < total)
+                return@withContext DownloadResult(false,
+                    "Download incomplete ($downloaded of $total bytes). Check connection and retry.")
+            if (file.length() < 100_000)
+                return@withContext DownloadResult(false,
+                    "Downloaded file too small (${file.length()} bytes) — not a valid update. Retry or use Download in browser.")
+            if (file.length() > 300_000_000)
+                return@withContext DownloadResult(false, "Downloaded file is unexpectedly large. Install cancelled.")
+            verifyApkDetailed(context, file)?.let { reason ->
+                file.delete(); return@withContext DownloadResult(false, reason)
+            }
             val uri = FileProvider.getUriForFile(context, "com.arybishal.techkura.fileprovider", file)
             val intent = Intent(Intent.ACTION_VIEW).apply {
                 setDataAndType(uri, "application/vnd.android.package-archive")
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            withContext(Dispatchers.Main) { context.startActivity(intent) }
-            true
-        } catch (_: Exception) { false }
+            try {
+                withContext(Dispatchers.Main) { context.startActivity(intent) }
+            } catch (e: Exception) {
+                return@withContext DownloadResult(false,
+                    "Could not open the installer: ${e.message ?: e.javaClass.simpleName}. Use Download in browser.")
+            }
+            DownloadResult(true, "Installer opened — tap Install to finish updating.")
+        } catch (e: java.net.UnknownHostException) {
+            DownloadResult(false, "No internet connection (host not reachable). Retry when online.")
+        } catch (e: java.net.SocketTimeoutException) {
+            DownloadResult(false, "Download timed out. Check connection and retry.")
+        } catch (e: Exception) {
+            DownloadResult(false, "Download failed: ${e.message ?: e.javaClass.simpleName}")
+        }
     }
 }
