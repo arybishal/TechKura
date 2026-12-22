@@ -1046,31 +1046,112 @@ fun UpdatePopup(state: AppState, info: UpdateInfo) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var downloading by remember { mutableStateOf(false) }
+    var progress by remember { mutableStateOf(-1) }
+    var downloadedBytes by remember { mutableStateOf(0L) }
+    var status by remember { mutableStateOf<String?>(null) }
+    var isError by remember { mutableStateOf(false) }
+    var waitingPermission by remember { mutableStateOf(false) }
+
+    fun startDownload() {
+        if (downloading) return
+        downloading = true; progress = -1; downloadedBytes = 0L
+        status = null; isError = false
+        scope.launch {
+            val result = Updater.downloadAndInstall(context, info) { pct, bytes ->
+                progress = pct; downloadedBytes = bytes
+            }
+            downloading = false
+            if (result.success) {
+                state.toast = result.message
+                state.updateInfo = null
+            } else {
+                status = result.message; isError = true
+            }
+        }
+    }
+
+    // Auto-resume: user returns from "Allow install" settings -> start download.
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME && waitingPermission) {
+                if (Updater.canInstall(context)) {
+                    waitingPermission = false
+                    startDownload()
+                } else {
+                    status = "Permission still off. Tap Allow install and turn on " +
+                        "\"Allow from this source\" for TechKura, or use Download in browser."
+                    isError = true
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     AlertDialog(
-        onDismissRequest = { state.updateInfo = null },
+        onDismissRequest = { if (!downloading) state.updateInfo = null },
         title = { Text("Update available — v${info.versionName}") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text("Recent features:", fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(8.dp))
                 info.features.forEach { f -> Text("•  $f", style = MaterialTheme.typography.bodyMedium) }
+                if (downloading) {
+                    Spacer(Modifier.height(14.dp))
+                    if (progress >= 0) {
+                        LinearProgressIndicator(progress = { progress / 100f },
+                            modifier = Modifier.fillMaxWidth(), color = TK.Navy)
+                        Spacer(Modifier.height(6.dp))
+                        Text("Downloading update… $progress% (${"%.1f".format(downloadedBytes / 1048576.0)} MB)",
+                            style = MaterialTheme.typography.bodyMedium)
+                    } else {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = TK.Navy)
+                        Spacer(Modifier.height(6.dp))
+                        Text("Downloading update… ${"%.1f".format(downloadedBytes / 1048576.0)} MB",
+                            style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+                status?.let { msg ->
+                    Spacer(Modifier.height(12.dp))
+                    Text(msg, style = MaterialTheme.typography.bodyMedium,
+                        color = if (isError) TK.Red else TK.Muted)
+                }
+                Spacer(Modifier.height(12.dp))
+                OutlinedButton(onClick = {
+                    if (!Updater.openInBrowser(context, info))
+                        state.toast = "Could not open browser."
+                }, shape = RoundedCornerShape(8.dp)) {
+                    Text("Download in browser", color = TK.Navy)
+                }
             }
         },
         confirmButton = {
             Button(onClick = {
-                downloading = true
-                scope.launch {
-                    val ok = Updater.downloadAndInstall(context, info)
-                    downloading = false
-                    if (!ok) state.toast = "Update download failed. Try again later."
-                    else state.updateInfo = null
-                }
-            }, colors = ButtonDefaults.buttonColors(containerColor = TK.Navy)) {
-                Text(if (downloading) "Downloading…" else "Update now")
+                if (!Updater.canInstall(context)) {
+                    waitingPermission = true
+                    status = "Android needs your permission first: allow TechKura to " +
+                        "install updates on the next screen. Download starts automatically when you come back."
+                    isError = false
+                    if (!Updater.openInstallPermissionSettings(context)) {
+                        waitingPermission = false
+                        status = "Could not open install-permission settings. Use Download in browser."
+                        isError = true
+                    }
+                } else startDownload()
+            }, enabled = !downloading,
+                colors = ButtonDefaults.buttonColors(containerColor = TK.Navy)) {
+                Text(when {
+                    downloading -> "Downloading…"
+                    waitingPermission -> "Allow install"
+                    else -> "Update now"
+                })
             }
         },
         dismissButton = {
-            TextButton(onClick = { state.updateInfo = null }) { Text("Later", color = TK.Muted) }
+            TextButton(onClick = { state.updateInfo = null }, enabled = !downloading) {
+                Text("Later", color = TK.Muted)
+            }
         },
         containerColor = Color.White,
     )
