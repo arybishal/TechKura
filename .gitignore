@@ -1,0 +1,11 @@
+keystore/
+*.apk
+local.properties
+.gradle/
+app/build/
+build/
+*.jks
+*.keystore
+keystore.properties
+.kotlin/
+*.muse-github-snapshot-sync.json*
