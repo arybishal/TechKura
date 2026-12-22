@@ -109,4 +109,145 @@ class TechKuraTest {
         try { IconPath.parse("M1"); fail("should reject truncated") }
         catch (_: IllegalArgumentException) { }
     }
+
+    private fun item(id: String, title: String, source: String, pub: Long, cat: String = "Tech") =
+        NewsItem(id, title, "summary", "", null, "https://example.com/$id", source, cat, pub)
+
+    @Test fun aiClassificationAndLaunchDetection() {
+        val now = System.currentTimeMillis()
+        val launch = item("1", "OpenAI launches GPT-6 with reasoning upgrades", "OpenAI", now, "AI")
+        assertTrue(AiClassify.isAi(launch))
+        assertTrue(AiClassify.isLaunch(launch))
+        assertEquals(AiClassify.LAUNCHES, AiClassify.category(launch))
+        val policy = item("2", "EU regulators probe AI safety rules", "The Decoder", now, "AI")
+        assertEquals(AiClassify.POLICY, AiClassify.category(policy))
+        val research = item("3", "New research paper improves transformer training", "Hugging Face", now, "AI")
+        assertEquals(AiClassify.RESEARCH, AiClassify.category(research))
+        val phone = item("4", "Galaxy S26 camera leak", "GSMArena", now, "Phones")
+        assertFalse(AiClassify.isAi(phone))
+        assertFalse(AiClassify.isLaunch(phone))
+        val digest = AiClassify.todayDigest(listOf(launch, policy, research, phone), now)
+        assertEquals(3, digest.totalToday)
+        assertEquals(1, digest.launchesToday.size)
+    }
+
+    @Test fun freshnessPruneAndQuotas() {
+        val now = System.currentTimeMillis()
+        val day = 24L * 3600 * 1000
+        val items = (1..200).map { item("ai$it", "AI story $it", "OpenAI", now - it * 3600_000L, "AI") } +
+            (1..200).map { item("t$it", "Tech story $it", "GSMArena", now - it * 3600_000L, "Phones") } +
+            listOf(item("old", "Ancient AI news", "OpenAI", now - 31 * day, "AI"),
+                item("nodate", "No date story", "GSMArena", 0, "Phones"))
+        val pruned = NewsStore.pruneItems(items, now)
+        assertEquals(150, pruned.count { AiClassify.isAi(it) })
+        assertEquals(150, pruned.count { !AiClassify.isAi(it) })
+        assertTrue(pruned.none { it.id == "old" || it.id == "nodate" })
+        assertTrue(pruned.zipWithNext().all { (x, y) -> x.publishedAt >= y.publishedAt })
+    }
+
+    @Test fun offlineBodyRoundTripAndCaps() {
+        val now = System.currentTimeMillis()
+        val bodies = (1..400).associate {
+            "id$it" to NewsStore.CachedBody("x".repeat(9000), now - it * 1000L)
+        }
+        val pruned = NewsStore.pruneBodies(bodies, now)
+        assertTrue(pruned.size <= NewsStore.MAX_BODIES)
+        assertTrue(pruned.values.sumOf { it.body.length } <= NewsStore.MAX_TOTAL_BODY_CHARS)
+        assertTrue(pruned.values.all { it.body.length <= NewsStore.MAX_BODY_CHARS })
+        val decoded = NewsStore.decodeBodies(NewsStore.encodeBodies(pruned))
+        assertEquals(pruned.keys, decoded.keys)
+        assertEquals(pruned.values.first().body, decoded.values.first().body)
+        // Items round-trip
+        val items = listOf(item("a", "Title A", "OpenAI", now, "AI"))
+        assertEquals(items, NewsStore.decodeItems(NewsStore.encodeItems(items)))
+    }
+
+    @Test fun specPageParserOnFixture() {
+        val html = javaClass.getResourceAsStream("/gsmarena_spec_fixture.html")!!
+            .readBytes().toString(Charsets.UTF_8)
+        val phone = WebPhone.parseSpecPage(
+            html, "https://www.gsmarena.com/samsung_galaxy_s25_ultra_5g-13322.php")!!
+        assertEquals("Samsung Galaxy S25 Ultra", phone.name)
+        assertEquals("Samsung", phone.brand)
+        assertEquals(2025, phone.year)
+        assertEquals(5000, phone.batteryMah)
+        assertEquals(218, phone.weightG)
+        assertTrue(phone.priceUsd > 400)
+        assertTrue(phone.cameraMain.contains("200"))
+        assertTrue(phone.imageUrl!!.contains("bigpic"))
+        assertEquals(0, phone.score) // no invented score
+        assertTrue(phone.spec("dimensions").contains("162.8"))
+        assertTrue(phone.spec("wifi").contains("Wi-Fi"))
+        assertTrue(phone.spec("ipRating").startsWith("IP68"))
+        // Search-result extraction
+        val urls = WebPhone.specUrlsFromSearch(
+            "x gsmarena.com%2Fsamsung_galaxy_s25_ultra%2D13322.php y " +
+                "gsmarena.com%2Fsamsung_galaxy_s25_ultra%2Dreview%2D2793.php")
+        assertEquals(listOf("https://www.gsmarena.com/samsung_galaxy_s25_ultra-13322.php"), urls)
+    }
+
+    @Test fun savedComparisonRoundTripAndCap() {
+        val a = PhoneData.byId("s25u")!!
+        val b = PhoneData.byId("ip17pm")!!
+        var list = emptyList<SavedComparison>()
+        repeat(60) { i ->
+            list = ComparisonStore.add(list,
+                SavedComparison("c$i", 1000L + i, a.copy(id = "a$i"), b))
+        }
+        assertEquals(ComparisonStore.MAX_SAVED, list.size)
+        val decoded = ComparisonStore.decode(ComparisonStore.encode(list))
+        assertEquals(list.size, decoded.size)
+        assertEquals(list.first().a.name, decoded.first().a.name)
+        assertEquals(a.extra, decoded.first { it.a.id == "a59" }.a.extra)
+    }
+
+    @Test fun priceChangeThresholdAndHistoryCap() {
+        assertEquals(PriceWatch.Direction.SAME,
+            PriceWatch.detectChange(1000, 1005).direction) // +0.5% noise
+        assertEquals(PriceWatch.Direction.DROPPED,
+            PriceWatch.detectChange(1000, 980).direction) // -2%
+        assertEquals(PriceWatch.Direction.ROSE,
+            PriceWatch.detectChange(1000, 1015).direction) // +1.5%
+        var device = MyDevice(PhoneData.byId("s25u")!!, "AE")
+        repeat(80) { i ->
+            device = PriceWatch.addPoint(device,
+                PricePoint(1000L + i, "AED", "test", 1000L + i, true))
+        }
+        assertEquals(PriceWatch.MAX_HISTORY, device.history.size)
+        val decoded = PriceWatch.decode(PriceWatch.encode(listOf(device)))
+        assertEquals(device.history.size, decoded.first().history.size)
+        assertEquals(device.phone.name, decoded.first().phone.name)
+    }
+
+    @Test fun alertsMergeDedupeCapPrune() {
+        val now = System.currentTimeMillis()
+        val day = 24L * 3600 * 1000
+        fun alert(key: String, at: Long) =
+            AlertItem(key, key, "ai", "Title $key", "body", at)
+        val existing = listOf(alert("a", now), alert("old", now - 31 * day))
+        val merged = Alerts.merge(existing, listOf(alert("a", now), alert("b", now)), now)
+        assertEquals(listOf("a", "b"), merged.map { it.key }.sorted())
+        assertTrue(merged.none { it.key == "old" })
+        val many = (1..150).map { alert("k$it", now - it * 1000L) }
+        assertEquals(Alerts.MAX_ALERTS, Alerts.merge(emptyList(), many, now).size)
+        val decoded = Alerts.decode(Alerts.encode(merged))
+        assertEquals(merged.size, decoded.size)
+        assertEquals(merged.size, Alerts.unreadCount(decoded))
+    }
+
+    @Test fun compareSectionsDepthAndWinners() {
+        val a = PhoneData.byId("s25u")!!
+        val b = PhoneData.byId("ip17pm")!!
+        val sections = CompareSpec.sections(a, b, "AED 5,000", "AED 4,600")
+        assertTrue(sections.size >= 13)
+        assertTrue(sections.sumOf { it.rows.size } >= 40)
+        val battery = sections.first { it.title == "Battery" }
+            .rows.first { it.label == "Capacity" }
+        assertEquals(2, battery.winner) // 5088 > 5000
+        val weight = sections.first { it.title == "Body" }
+            .rows.first { it.label == "Weight" }
+        assertEquals(1, weight.winner) // 218 lighter than 233
+        val diffs = CompareSpec.differences(sections)
+        assertTrue(diffs.all { s -> s.rows.all { it.va != it.vb } })
+    }
 }
