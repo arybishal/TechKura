@@ -1,0 +1,96 @@
+package com.arybishal.techkura.data
+
+/**
+ * Built-in phone database (seeded, Dec 2026). Specs/scores are curated
+ * approximations for comparison; country prices are converted estimates
+ * shown with store names + last-updated label in the UI.
+ */
+object PhoneData {
+    private fun p(
+        id: String, name: String, brand: String, year: Int, display: String, chipset: String,
+        ram: String, storage: String, main: String, ultra: String, tele: String, selfie: String,
+        battery: Int, charging: String, os: String, weight: Int,
+        score: Int, cam: Int, disp: Int, batt: Int, perf: Int, usd: Double,
+        pros: List<String>, cons: List<String>, upcoming: Boolean = false, expected: String = "",
+    ) = Phone(id, name, brand, year, display, chipset, ram, storage, main, ultra, tele, selfie,
+        battery, charging, os, weight, score, cam, disp, batt, perf, usd, pros, cons, upcoming, expected)
+
+    val all: List<Phone> = listOf(
+        p("s25u", "Galaxy S25 Ultra", "Samsung", 2025, "6.9\" QHD+ AMOLED 120Hz", "Snapdragon 8 Elite", "12GB", "256GB–1TB",
+            "200MP f/1.7 OIS", "50MP ultrawide", "50MP 5x + 10MP 3x", "12MP", 5000, "45W wired, 15W wireless", "Android 15, One UI 7", 218,
+            94, 93, 95, 88, 96, 1299.0, listOf("Best zoom versatility", "S Pen built in", "7 years updates"), listOf("Expensive", "Slow 45W charging")),
+        p("ip17pm", "iPhone 17 Pro Max", "Apple", 2025, "6.9\" LTPO OLED 120Hz", "Apple A19 Pro", "12GB", "256GB–2TB",
+            "48MP f/1.8 OIS", "48MP ultrawide", "48MP 8x tele", "18MP Center Stage", 5088, "40W wired, 25W MagSafe", "iOS 26", 233,
+            95, 95, 96, 92, 97, 1199.0, listOf("Top video quality", "Huge battery life", "Brightest display"), listOf("Heavy", "No USB-C fast data on base cable")),
+        p("ip17", "iPhone 17", "Apple", 2025, "6.3\" LTPO OLED 120Hz", "Apple A19", "8GB", "256GB–512GB",
+            "48MP f/1.6 OIS", "48MP ultrawide", "—", "18MP Center Stage", 3692, "40W wired, 25W MagSafe", "iOS 26", 177,
+            90, 88, 93, 80, 92, 799.0, listOf("120Hz finally standard", "Great cameras", "Light body"), listOf("No telephoto", "USB 2.0 speed")),
+        p("px10p", "Pixel 10 Pro", "Google", 2025, "6.3\" LTPO OLED 120Hz", "Tensor G5", "16GB", "128GB–1TB",
+            "50MP f/1.7 OIS", "48MP ultrawide", "48MP 5x tele", "42MP", 4870, "30W wired, 15W Qi2", "Android 16", 207,
+            91, 94, 92, 84, 85, 999.0, listOf("Best still photos", "Smartest AI features", "7 years updates"), listOf("Tensor slower for gaming", "Slow charging")),
+        p("px10", "Pixel 10", "Google", 2025, "6.3\" OLED 120Hz", "Tensor G5", "12GB", "128GB–256GB",
+            "48MP f/1.7 OIS", "13MP ultrawide", "10.8MP 5x tele", "10.5MP", 4970, "30W wired, 15W Qi2", "Android 16", 204,
+            87, 89, 88, 86, 84, 799.0, listOf("Telephoto at this price", "Clean Android", "Great value"), listOf("Thick bezels", "Average ultrawide")),
+        p("mi15u", "Xiaomi 15 Ultra", "Xiaomi", 2025, "6.73\" QHD+ AMOLED 120Hz", "Snapdragon 8 Elite", "16GB", "512GB–1TB",
+            "50MP 1-inch f/1.6", "50MP ultrawide", "200MP 4.3x tele", "32MP", 5410, "90W wired, 80W wireless", "Android 15, HyperOS 2", 226,
+            93, 96, 94, 87, 96, 1199.0, listOf("Leica camera system", "Huge telephoto sensor", "Fast charging"), listOf("Heavy camera bump", "Software bloat")),
+        p("op13", "OnePlus 13", "OnePlus", 2025, "6.82\" QHD+ AMOLED 120Hz", "Snapdragon 8 Elite", "12–16GB", "256GB–512GB",
+            "50MP f/1.6 OIS", "50MP ultrawide", "50MP 3x tele", "32MP", 6000, "100W wired, 50W wireless", "Android 15, OxygenOS 15", 213,
+            92, 89, 94, 93, 96, 899.0, listOf("6000mAh + 100W", "Flagship speed, lower price", "Great display"), listOf("Cameras behind rivals", "USB 3.2 only on top model")),
+        p("vivox200p", "Vivo X200 Pro", "Vivo", 2024, "6.78\" AMOLED 120Hz", "Dimensity 9400", "16GB", "512GB–1TB",
+            "50MP f/1.6 OIS", "50MP ultrawide", "200MP 3.7x tele", "32MP", 6000, "90W wired, 30W wireless", "Android 15, Funtouch 15", 228,
+            92, 95, 92, 94, 94, 1099.0, listOf("Amazing telephoto", "6000mAh battery", "Zeiss colours"), listOf("Limited availability", "Curved screen")),
+        p("honor_m7p", "Honor Magic7 Pro", "Honor", 2025, "6.8\" AMOLED 120Hz", "Snapdragon 8 Elite", "12–16GB", "256GB–1TB",
+            "50MP f/1.4–2.0 OIS", "50MP ultrawide", "200MP 3x tele", "50MP + 3D ToF", 5850, "100W wired, 80W wireless", "Android 15, MagicOS 9", 223,
+            91, 92, 93, 92, 96, 1099.0, listOf("Face unlock 3D", "Big battery, fast charge", "Bright display"), listOf("Software updates slower", "Heavy")),
+        p("nothing3", "Nothing Phone (3)", "Nothing", 2025, "6.67\" AMOLED 120Hz", "Snapdragon 8s Gen 4", "12–16GB", "256GB–512GB",
+            "50MP f/1.7 OIS", "50MP ultrawide", "50MP 3x periscope", "50MP", 5150, "65W wired, 15W wireless", "Android 15, Nothing OS 3", 218,
+            86, 85, 90, 88, 89, 799.0, listOf("Unique Glyph design", "Clean software", "Periscope camera"), listOf("Chip not full flagship", "Price jumped")),
+        p("s25", "Galaxy S25", "Samsung", 2025, "6.2\" AMOLED 120Hz", "Snapdragon 8 Elite", "12GB", "128GB–512GB",
+            "50MP f/1.8 OIS", "12MP ultrawide", "10MP 3x tele", "12MP", 4000, "25W wired, 15W wireless", "Android 15, One UI 7", 162,
+            88, 87, 91, 78, 95, 799.0, listOf("Compact flagship", "Fast chip", "7 years updates"), listOf("Small battery", "25W charging")),
+        p("zfold7", "Galaxy Z Fold7", "Samsung", 2025, "8.0\" foldable AMOLED 120Hz", "Snapdragon 8 Elite", "12–16GB", "256GB–1TB",
+            "200MP f/1.7 OIS", "12MP ultrawide", "10MP 3x tele", "10MP", 4400, "25W wired, 15W wireless", "Android 16, One UI 8", 215,
+            90, 89, 94, 76, 95, 1999.0, listOf("Thinnest Fold yet", "Huge inner screen", "200MP camera"), listOf("Very expensive", "No S Pen support")),
+        p("redmi_n14p", "Redmi Note 14 Pro+", "Xiaomi", 2025, "6.67\" AMOLED 120Hz", "Dimensity 7300 Ultra", "8–12GB", "256GB–512GB",
+            "200MP f/1.7 OIS", "8MP ultrawide", "50MP 2.5x tele", "20MP", 5110, "120W wired", "Android 14, HyperOS", 205,
+            82, 82, 88, 87, 78, 399.0, listOf("120W charging", "200MP camera", "IP68"), listOf("Weak ultrawide", "Ads in software")),
+        p("poco_x7p", "Poco X7 Pro", "Poco", 2025, "6.67\" AMOLED 120Hz", "Dimensity 8400 Ultra", "8–12GB", "256GB–512GB",
+            "50MP f/1.5 OIS", "8MP ultrawide", "—", "20MP", 6000, "90W wired", "Android 15, HyperOS 2", 195,
+            84, 78, 89, 94, 90, 329.0, listOf("Gaming speed for price", "6000mAh + 90W", "IP68"), listOf("Average cameras", "No wireless charging")),
+        p("galaxy_a56", "Galaxy A56", "Samsung", 2025, "6.7\" AMOLED 120Hz", "Exynos 1580", "8–12GB", "128GB–256GB",
+            "50MP f/1.8 OIS", "12MP ultrawide", "5MP macro", "12MP", 5000, "45W wired", "Android 15, One UI 7", 198,
+            83, 82, 89, 88, 80, 499.0, listOf("6 years updates", "Metal frame, IP67", "Good display"), listOf("No telephoto", "Exynos gaming heat")),
+        p("iphone16e", "iPhone 16e", "Apple", 2025, "6.1\" OLED 60Hz", "Apple A18", "8GB", "128GB–512GB",
+            "48MP f/1.6 OIS", "—", "—", "12MP", 4005, "20W wired, 7.5W Qi", "iOS 18", 167,
+            82, 80, 82, 85, 90, 599.0, listOf("Cheapest new iPhone", "Great battery", "Apple Intelligence"), listOf("60Hz screen", "Single camera, notch")),
+        p("realme_gt7", "Realme GT 7", "Realme", 2025, "6.78\" AMOLED 120Hz", "Dimensity 9400e", "12–16GB", "256GB–512GB",
+            "50MP f/1.8 OIS", "8MP ultrawide", "50MP 2x tele", "32MP", 7000, "120W wired", "Android 15, Realme UI 6", 206,
+            87, 83, 91, 97, 93, 549.0, listOf("7000mAh battery", "120W charging", "Flagship speed"), listOf("Weak ultrawide", "Software bloat")),
+        p("iqoo13", "iQOO 13", "iQOO", 2024, "6.82\" AMOLED 144Hz", "Snapdragon 8 Elite", "12–16GB", "256GB–1TB",
+            "50MP f/1.9 OIS", "50MP ultrawide", "50MP 2x tele", "32MP", 6150, "120W wired", "Android 15, Funtouch 15", 207,
+            89, 85, 93, 94, 96, 749.0, listOf("Gaming beast", "6150mAh + 120W", "144Hz display"), listOf("Cameras mid-tier", "Design plain")),
+        p("moto_edge60p", "Motorola Edge 60 Pro", "Motorola", 2025, "6.7\" pOLED 120Hz", "Dimensity 8350", "8–12GB", "256GB–512GB",
+            "50MP f/1.8 OIS", "50MP ultrawide", "10MP 3x tele", "50MP", 6000, "90W wired, 15W wireless", "Android 15", 186,
+            85, 84, 90, 93, 85, 449.0, listOf("6000mAh, light body", "Clean Android", "Good cameras"), listOf("Update policy short", "Curved edges")),
+        p("infinix_n50p", "Infinix Note 50 Pro", "Infinix", 2025, "6.78\" AMOLED 144Hz", "Helio G100", "8–12GB", "256GB", 
+            "50MP f/1.9 OIS", "8MP ultrawide", "—", "32MP", 5200, "90W wired, 30W wireless", "Android 15, XOS 15", 198,
+            78, 76, 87, 88, 72, 279.0, listOf("Wireless charging cheap", "144Hz AMOLED", "Metal frame"), listOf("Chip is budget", "Software ads")),
+        // Upcoming / rumoured
+        p("s26u", "Galaxy S26 Ultra", "Samsung", 2026, "6.9\" QHD+ AMOLED 120Hz (expected)", "Snapdragon 8 Elite Gen 5 (expected)", "12–16GB", "256GB–1TB",
+            "200MP (expected)", "50MP ultrawide", "50MP 5x tele", "12MP", 5000, "60W wired (rumoured)", "Android 16, One UI 8.5", 214,
+            95, 94, 96, 89, 98, 1299.0, listOf("Privacy display rumoured", "Faster charging expected"), listOf("Not launched yet"), upcoming = true, expected = "Expected Feb 2026"),
+        p("ip18pm", "iPhone 18 Pro Max", "Apple", 2026, "6.9\" LTPO OLED (expected)", "Apple A20 Pro (expected)", "12GB", "256GB–2TB",
+            "48MP variable aperture (rumoured)", "48MP ultrawide", "48MP tele", "18MP", 5200, "40W wired", "iOS 27", 230,
+            96, 96, 96, 93, 98, 1199.0, listOf("Under-display Face ID rumoured"), listOf("Not launched yet"), upcoming = true, expected = "Expected Sep 2026"),
+        p("mi16u", "Xiaomi 16 Ultra", "Xiaomi", 2026, "6.8\" AMOLED (expected)", "Snapdragon 8 Elite Gen 5 (expected)", "16GB", "512GB–1TB",
+            "50MP 1-inch (expected)", "50MP ultrawide", "200MP tele", "32MP", 6000, "100W wired", "Android 16, HyperOS 3", 224,
+            94, 97, 95, 92, 98, 1299.0, listOf("Leica camera upgrade expected"), listOf("Not launched yet"), upcoming = true, expected = "Expected early 2026"),
+        p("px11p", "Pixel 11 Pro", "Google", 2026, "6.3\" LTPO OLED (expected)", "Tensor G6 (expected)", "16GB", "128GB–1TB",
+            "50MP (expected)", "48MP ultrawide", "48MP 5x tele", "42MP", 5000, "30W wired, Qi2", "Android 17", 205,
+            92, 95, 93, 86, 88, 999.0, listOf("New Tensor expected"), listOf("Not launched yet"), upcoming = true, expected = "Expected Aug 2026"),
+    )
+
+    fun byId(id: String): Phone? = all.firstOrNull { it.id == id }
+    val brands: List<String> get() = all.map { it.brand }.distinct().sorted()
+}
