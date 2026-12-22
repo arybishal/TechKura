@@ -6,7 +6,7 @@ Package `com.arybishal.techkura`. Download the latest APK from
 Design lock: Prototype A Light Editorial (white/grey, deep navy masthead, red accent).
 Logo lock: Red 3 (red, white K in smartphone outline + spark).
 
-## Features (v1.0.0)
+## Features (v1.0.1)
 - Live tech & AI news (GSMArena, Android Authority, Gadgets 360, The Verge,
   TechCrunch, 9to5Google RSS/Atom), cached for offline, full article reader in-app
   with hero image, source badge, share/save, original link.
