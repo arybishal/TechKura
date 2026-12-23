@@ -26,7 +26,7 @@ object Updater {
     const val MANIFEST_URL = "https://api.github.com/repos/arybishal/TechKura/releases/latest"
 
     val recentFeatures = listOf(
-        "Listen to news: 3 voices to sample and pick — Google Indian English, Kokoro offline, Piper offline (v1.4.0)",         "Reader Listen button: play/pause/stop, speed 0.75x-1.5x, paragraph highlight, works offline",         "Copy any news: long-press to select headline/body text, Copy button in reader (v1.3.1)",         "Spec values and Today in AI text are selectable/copyable too",         "Exact prices fixed: noon catalog API + in-app browser fetch for Amazon.ae (v1.3.0)",
+        "Voice select fixed: tap card or Use this voice, download auto-selects, selection saved (v1.4.1)", "Listen button fixed: full width, one line, no clipping; selected voice shown", "Listen to news: 3 voices to sample and pick — Google Indian English, Kokoro offline, Piper offline (v1.4.0)",         "Reader Listen button: play/pause/stop, speed 0.75x-1.5x, paragraph highlight, works offline",         "Copy any news: long-press to select headline/body text, Copy button in reader (v1.3.1)",         "Spec values and Today in AI text are selectable/copyable too",         "Exact prices fixed: noon catalog API + in-app browser fetch for Amazon.ae (v1.3.0)",
         "Voice packs download in app (Kokoro ~334 MB, Piper ~64 MB) with progress and delete; then fully offline",
         "Read article button on every news card (Home, News, AI, search, rumours)",
         "Full articles fixed: original page fetched, complete text/headings/images (v1.3.1)",
