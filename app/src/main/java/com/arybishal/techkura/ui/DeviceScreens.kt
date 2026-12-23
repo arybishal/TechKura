@@ -7,6 +7,7 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -226,19 +227,21 @@ fun SpecSections(sections: List<CompareSpec.Section>, nameA: String, nameB: Stri
                             .padding(horizontal = 16.dp, vertical = 10.dp)) {
                             Text(r.label, style = MaterialTheme.typography.bodySmall,
                                 color = TK.Muted, modifier = Modifier.weight(0.9f))
-                            Text((if (r.winner == 1) "✓ " else "") + r.va,
-                                style = MaterialTheme.typography.bodySmall,
-                                fontWeight = if (r.winner == 1) FontWeight.ExtraBold
-                                    else FontWeight.Normal,
-                                color = if (r.winner == 1) TK.Green else TK.Ink,
-                                modifier = Modifier.weight(1.15f))
-                            if (nameB != null) {
-                                Text((if (r.winner == 2) "✓ " else "") + r.vb,
+                            SelectionContainer(Modifier.weight(1.15f)) {
+                                Text((if (r.winner == 1) "✓ " else "") + r.va,
                                     style = MaterialTheme.typography.bodySmall,
-                                    fontWeight = if (r.winner == 2) FontWeight.ExtraBold
+                                    fontWeight = if (r.winner == 1) FontWeight.ExtraBold
                                         else FontWeight.Normal,
-                                    color = if (r.winner == 2) TK.Green else TK.Ink,
-                                    modifier = Modifier.weight(1.15f))
+                                    color = if (r.winner == 1) TK.Green else TK.Ink)
+                            }
+                            if (nameB != null) {
+                                SelectionContainer(Modifier.weight(1.15f)) {
+                                    Text((if (r.winner == 2) "✓ " else "") + r.vb,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = if (r.winner == 2) FontWeight.ExtraBold
+                                            else FontWeight.Normal,
+                                        color = if (r.winner == 2) TK.Green else TK.Ink)
+                                }
                             }
                         }
                         Hairline()
@@ -527,6 +530,19 @@ fun MyDevicesScreen(state: AppState) {
                             state.push(Overlay.PhoneDetail(device.phone.id))
                         }, shape = RoundedCornerShape(8.dp)) {
                             Text("Full specs", color = TK.Navy)
+                        }
+                        OutlinedButton(onClick = {
+                            scope.launch {
+                                state.ensurePrices(listOf(device.phone), force = true)
+                                state.toast = if (state.bestOffer(device.phone) != null)
+                                    "Price updated" else
+                                    "Checked noon + Amazon.ae — still unavailable"
+                            }
+                        }, enabled = device.phone.id !in state.priceLoadingIds,
+                            shape = RoundedCornerShape(8.dp)) {
+                            Text(if (device.phone.id in state.priceLoadingIds)
+                                    "Checking…" else "↻ Refresh price",
+                                color = TK.Navy)
                         }
                         OutlinedButton(onClick = {
                             state.compareIds = listOf(device.phone.id) +

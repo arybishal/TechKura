@@ -93,5 +93,6 @@ object Icons {
     val Settings = icon("settings") { line("M5 7 H19 M5 12 H19 M5 17 H19 M9 7 H9.1 M15 12 H15.1 M8 17 H8.1") }
     val Bell = icon("bell") { line("M6 16 V11 L8 6.5 L12 5 L16 6.5 L18 11 V16 L19 19 H5 Z M10 21 H14") }
     val Calc = icon("calc") { line("M6 3.5 H18 V20.5 H6 Z M9 7.5 H15 M9 12 H9.1 M12 12 H12.1 M15 12 H15.1 M9 15.5 H9.1 M12 15.5 H12.1 M15 15.5 H15.1") }
+    val Copy = icon("copy") { line("M9 9 H20 V20 H9 Z M5 15 H4 V4 H15 V5") }
     val Spark = icon("spark") { line("M12 3 L13.8 9.5 L20.5 12 L13.8 14.5 L12 21 L10.2 14.5 L3.5 12 L10.2 9.5 Z") }
 }

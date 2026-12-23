@@ -1,6 +1,7 @@
 package com.arybishal.techkura.ui
 
 import android.content.Intent
+import android.widget.Toast
 import android.net.Uri
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -16,6 +17,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -24,7 +26,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -121,6 +125,9 @@ class AppState(val prefs: Prefs) {
     var pricesLoading by mutableStateOf(false)
     /** Phones with a price check in flight (stable "Checking…" label). */
     val priceLoadingIds = mutableStateListOf<String>()
+    /** Last price-check attempt per phone (force refresh included),
+     *  so unavailable can show when it was last really checked. */
+    val priceAttemptAt = mutableStateMapOf<String, Long>()
     private val pricesRequested = mutableSetOf<String>()
 
     fun bestOffer(phone: Phone): StoreOffer? =
@@ -157,6 +164,7 @@ class AppState(val prefs: Prefs) {
                             val offers = try {
                                 WebPriceFetcher.fetchOffers(prefs.appContext, phone)
                             } catch (_: Exception) { emptyList() }
+                            priceAttemptAt[phone.id] = System.currentTimeMillis()
                             if (offers.isNotEmpty()) {
                                 storePrices[phone.id] = offers
                                 withContext(Dispatchers.IO) {
@@ -824,6 +832,7 @@ fun NewsScreen(state: AppState, onRefresh: () -> Unit) {
 @Composable
 fun ArticleScreen(state: AppState, item: NewsItem) {
     val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
     val cached = remember(item.id) { state.prefs.cachedBody(item.id) }
     var savedAt by remember(item.id) { mutableStateOf(cached?.savedAt ?: 0L) }
     var paragraphs by remember(item.id) {
@@ -837,23 +846,30 @@ fun ArticleScreen(state: AppState, item: NewsItem) {
         )
     }
     var heroImage by remember(item.id) { mutableStateOf(item.imageUrl) }
+    val initialChars = paragraphs.sumOf { it.length }
     var loading by remember(item.id) {
-        mutableStateOf(cached == null && item.body.length <= 400)
+        mutableStateOf(initialChars < ArticleExtract.FULL_MIN_CHARS)
     }
     var loadFailed by remember(item.id) { mutableStateOf(false) }
-    LaunchedEffect(item.id) {
-        if (cached == null && item.body.length <= 400) {
+    var retryTick by remember(item.id) { mutableStateOf(0) }
+    val scope = rememberCoroutineScope()
+    // A cached/feed description is NOT the full article: whenever the
+    // text on hand is short, fetch the original page and extract full.
+    LaunchedEffect(item.id, retryTick) {
+        if (paragraphs.sumOf { it.length } < ArticleExtract.FULL_MIN_CHARS) {
+            loading = true; loadFailed = false
             val html = withContext(Dispatchers.IO) { Net.get(item.link, 20000) }
             if (html != null) {
                 val res = withContext(Dispatchers.Default) { ArticleExtract.extract(html) }
-                if (res.paragraphs.isNotEmpty()) {
+                if (res.charCount > paragraphs.sumOf { it.length }) {
                     paragraphs = res.paragraphs
-                    // Save for offline reading next time.
                     withContext(Dispatchers.IO) {
                         state.prefs.saveBody(item.id, res.paragraphs.joinToString("\n\n"))
                     }
                     savedAt = System.currentTimeMillis()
                     state.refreshOfflineStats()
+                } else if (res.paragraphs.isEmpty()) {
+                    loadFailed = true
                 }
                 if (heroImage == null) heroImage = res.imageUrl
             } else {
@@ -872,6 +888,11 @@ fun ArticleScreen(state: AppState, item: NewsItem) {
                 Icon(Icons.Bookmark, "Save", tint = if (item.id in state.savedIds) TK.Red else TK.Muted)
             }
             IconButton(onClick = {
+                clipboard.setText(AnnotatedString(
+                    ArticleCopy.build(item.title, paragraphs, item.sourceName, item.link)))
+                Toast.makeText(context, "Article copied", Toast.LENGTH_SHORT).show()
+            }) { Icon(Icons.Copy, "Copy article", tint = TK.Muted) }
+            IconButton(onClick = {
                 val send = Intent(Intent.ACTION_SEND).apply {
                     type = "text/plain"
                     putExtra(Intent.EXTRA_TEXT, "${item.title}\n${item.link}")
@@ -882,6 +903,7 @@ fun ArticleScreen(state: AppState, item: NewsItem) {
         Hairline()
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
             NetImage(heroImage, Modifier.fillMaxWidth().height(230.dp))
+            SelectionContainer {
             Column(Modifier.padding(18.dp)) {
                 Text("${item.category.uppercase()} · ${item.sourceName.uppercase()} · ${timeAgo(item.publishedAt).uppercase()}",
                     style = MaterialTheme.typography.labelSmall, color = TK.Red)
@@ -903,8 +925,39 @@ fun ArticleScreen(state: AppState, item: NewsItem) {
                     }
                     Spacer(Modifier.height(14.dp))
                 }
+                if (paragraphs.sumOf { it.length } < ArticleExtract.FULL_MIN_CHARS &&
+                    paragraphs.isNotEmpty()) {
+                    Text("SUMMARY — full article " +
+                        if (loading) "loading below…" else "could not be loaded yet",
+                        style = MaterialTheme.typography.labelSmall, color = TK.Red)
+                    Spacer(Modifier.height(8.dp))
+                }
                 paragraphs.forEach { para ->
-                    Text(para, style = MaterialTheme.typography.bodyLarge, color = TK.Ink)
+                    when {
+                        para.startsWith("[img]") -> {
+                            NetImage(para.removePrefix("[img]"),
+                                Modifier.fillMaxWidth().height(210.dp)
+                                    .clip(RoundedCornerShape(10.dp)))
+                            Spacer(Modifier.height(14.dp))
+                        }
+                        para.startsWith("## ") -> {
+                            Text(para.removePrefix("## "),
+                                style = MaterialTheme.typography.titleLarge,
+                                color = TK.Ink)
+                            Spacer(Modifier.height(10.dp))
+                        }
+                        else -> {
+                            Text(para, style = MaterialTheme.typography.bodyLarge,
+                                color = TK.Ink)
+                            Spacer(Modifier.height(14.dp))
+                        }
+                    }
+                }
+                if (!loading &&
+                    paragraphs.sumOf { it.length } < ArticleExtract.FULL_MIN_CHARS) {
+                    OutlinedButton(onClick = { retryTick++ }) {
+                        Text("Retry loading full article", color = TK.Navy)
+                    }
                     Spacer(Modifier.height(14.dp))
                 }
                 if (!loading && loadFailed) {
@@ -923,10 +976,20 @@ fun ArticleScreen(state: AppState, item: NewsItem) {
                 Spacer(Modifier.height(14.dp))
                 Text("Source: ${item.sourceName}", style = MaterialTheme.typography.bodySmall, color = TK.Muted)
                 Spacer(Modifier.height(10.dp))
-                OutlinedButton(onClick = {
-                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(item.link)))
-                }) { Text("Open original article", color = TK.Navy) }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedButton(onClick = {
+                        clipboard.setText(AnnotatedString(
+                            ArticleCopy.build(item.title, paragraphs,
+                                item.sourceName, item.link)))
+                        Toast.makeText(context, "Article copied",
+                            Toast.LENGTH_SHORT).show()
+                    }) { Text("Copy article", color = TK.Navy) }
+                    OutlinedButton(onClick = {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(item.link)))
+                    }) { Text("Open original article", color = TK.Navy) }
+                }
                 Spacer(Modifier.height(30.dp))
+            }
             }
         }
     }
@@ -960,6 +1023,7 @@ fun AiScreen(state: AppState, onRefresh: () -> Unit) {
         LazyColumn(Modifier.fillMaxSize(), state = state.aiList) {
             if (category == "All") {
                 item {
+                    SelectionContainer {
                     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)
                         .clip(RoundedCornerShape(10.dp)).background(TK.Navy).padding(16.dp)) {
                         Text("TODAY IN AI", style = MaterialTheme.typography.labelSmall,
@@ -987,6 +1051,7 @@ fun AiScreen(state: AppState, onRefresh: () -> Unit) {
                                 color = Color(0xFFB9C9DA),
                                 style = MaterialTheme.typography.bodySmall)
                         }
+                    }
                     }
                     Spacer(Modifier.height(6.dp))
                 }

@@ -11,6 +11,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -157,6 +158,7 @@ fun PhonesScreen(state: AppState, deviceSpecMode: Boolean = false) {
 
 @Composable
 fun PhoneRow(state: AppState, phone: Phone) {
+    val scope = rememberCoroutineScope()
     Row(Modifier.fillMaxWidth().background(Color.White)
         .clickable { state.push(Overlay.PhoneDetail(phone.id)) }
         .padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -194,6 +196,17 @@ fun PhoneRow(state: AppState, phone: Phone) {
                     style = MaterialTheme.typography.labelMedium,
                     modifier = Modifier.clickable { state.toggleCompare(phone.id) }.padding(4.dp))
                 Spacer(Modifier.width(6.dp))
+                if (!phone.upcoming && state.bestOffer(phone) == null &&
+                    phone.id !in state.priceLoadingIds) {
+                    Text("↻ Refresh price", color = TK.Navy,
+                        style = MaterialTheme.typography.labelMedium,
+                        modifier = Modifier.clickable {
+                            scope.launch {
+                                state.ensurePrices(listOf(phone), force = true)
+                            }
+                        }.padding(4.dp))
+                    Spacer(Modifier.width(6.dp))
+                }
                 Text(if (phone.id in state.watchIds) "★ Watching" else "☆ Watch",
                     color = if (phone.id in state.watchIds) TK.Amber else TK.Muted,
                     style = MaterialTheme.typography.labelMedium,
@@ -210,8 +223,9 @@ fun SpecRow(label: String, value: String) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
         Text(label, style = MaterialTheme.typography.bodyMedium, color = TK.Muted,
             modifier = Modifier.width(130.dp))
-        Text(value, style = MaterialTheme.typography.bodyMedium, color = TK.Ink,
-            modifier = Modifier.weight(1f))
+        SelectionContainer(Modifier.weight(1f)) {
+            Text(value, style = MaterialTheme.typography.bodyMedium, color = TK.Ink)
+        }
     }
     Hairline()
 }
@@ -330,8 +344,16 @@ fun PhoneDetailScreen(state: AppState, id: String) {
                         color = TK.Muted, style = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier.padding(16.dp))
                 } else if (offers.isEmpty()) {
-                    Text("Price unavailable — check noon / Amazon.ae. " +
-                        "TechKura shows only exact store prices, never estimates.",
+                    val attempt = state.priceAttemptAt[phone.id] ?: 0L
+                    Text(
+                        if (phone.id in state.priceLoadingIds)
+                            "Checking noon + Amazon.ae now…"
+                        else "Price unavailable" +
+                            if (attempt > 0) " — checked " + SimpleDateFormat(
+                                "d MMM HH:mm", Locale.ENGLISH).format(Date(attempt)) +
+                                ", still not found. Tap Refresh price to force-check online."
+                            else " — tap Refresh price to force-check noon + Amazon.ae online." +
+                                " TechKura shows only exact store prices, never estimates.",
                         color = TK.Muted, style = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier.padding(16.dp))
                 } else {
@@ -381,9 +403,11 @@ fun PhoneDetailScreen(state: AppState, id: String) {
                         }
                         OutlinedButton(onClick = {
                             scope.launch { state.ensurePrices(listOf(phone), force = true) }
-                        }, shape = RoundedCornerShape(8.dp),
+                        }, enabled = phone.id !in state.priceLoadingIds,
+                            shape = RoundedCornerShape(8.dp),
                             modifier = Modifier.weight(1f)) {
-                            Text(if (state.pricesLoading) "Checking…" else "Re-check",
+                            Text(if (phone.id in state.priceLoadingIds)
+                                    "Checking…" else "↻ Refresh price",
                                 color = TK.Navy)
                         }
                     }
