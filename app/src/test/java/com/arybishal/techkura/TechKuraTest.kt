@@ -276,7 +276,7 @@ class TechKuraTest {
         assertTrue(Updater.httpErrorMessage(404).contains("404"))
         assertTrue(Updater.httpErrorMessage(403).contains("browser"))
         assertTrue(Updater.httpErrorMessage(503).contains("503"))
-        assertTrue(Updater.recentFeatures.first().contains("v1.4.1"))
+        assertTrue(Updater.recentFeatures.first().contains("v1.4.2"))
     }
 
     /** Regression v1.2.0: back closed the app from any screen. */
@@ -553,6 +553,27 @@ class TechKuraTest {
         assertTrue(VoiceCatalog.kokoroPack.requiredFiles.contains("espeak-ng-data/phondata"))
         assertTrue(VoiceCatalog.kokoroPack.requiredFiles.contains("lexicon-us-en.txt"))
         assertTrue(VoiceCatalog.piperPack.requiredFiles.contains("espeak-ng-data/phondata"))
+    }
+
+    @Test fun voicePackLogic() {
+        // Resume/percent/space rules (v1.4.2 download-crash fix).
+        assertEquals(0, VoicePackLogic.percent(0, 100))
+        assertEquals(50, VoicePackLogic.percent(50, 100))
+        assertEquals(99, VoicePackLogic.percent(100, 100))
+        assertEquals(0L, VoicePackLogic.resumeFrom(0, 100))
+        assertEquals(40L, VoicePackLogic.resumeFrom(40, 100))
+        assertEquals(0L, VoicePackLogic.resumeFrom(100, 100))
+        assertEquals(0L, VoicePackLogic.resumeFrom(150, 100))
+        assertTrue(VoicePackLogic.spaceNeeded(100_000_000, 0) > 200_000_000)
+        assertTrue(VoicePackLogic.spaceNeeded(100_000_000, 90_000_000) <
+            VoicePackLogic.spaceNeeded(100_000_000, 0))
+        // Required files verified against the real tarball listings
+        // (piper 397 entries, kokoro 417 entries, 2026-12-24).
+        assertEquals(listOf("model.onnx", "voices.bin", "tokens.txt",
+            "espeak-ng-data/phondata", "lexicon-us-en.txt", "lexicon-gb-en.txt"),
+            VoiceCatalog.kokoroPack.requiredFiles)
+        assertEquals(listOf("en_GB-alan-medium.onnx", "tokens.txt",
+            "espeak-ng-data/phondata"), VoiceCatalog.piperPack.requiredFiles)
     }
 
     @Test fun voiceStateLogic() {
