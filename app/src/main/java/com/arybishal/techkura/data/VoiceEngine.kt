@@ -42,6 +42,8 @@ object VoicePlayer {
     var currentParagraph by mutableIntStateOf(-2)
     var message by mutableStateOf<String?>(null)
     var activeKind by mutableStateOf(VoiceEngineKind.GOOGLE)
+    /** Currently selected voice, observable so reader + picker never go stale. */
+    var selectedKind by mutableStateOf(VoiceEngineKind.GOOGLE)
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var job: Job? = null
@@ -128,7 +130,16 @@ object VoicePlayer {
                         if (rel.isNotBlank() && !rel.contains("..")) {
                             val target = File(tmpDir, rel)
                             if (entry.isDirectory) target.mkdirs()
-                            else {
+                            else if (entry.isSymbolicLink) {
+                                // espeak-ng-data ships symlinks; materialise
+                                // the target file so checks/generation work.
+                                target.parentFile?.mkdirs()
+                                val linkTarget = File(target.parentFile, entry.linkName)
+                                runCatching {
+                                    if (linkTarget.exists()) linkTarget.copyTo(target, true)
+                                    else android.system.Os.symlink(entry.linkName, target.absolutePath)
+                                }
+                            } else {
                                 target.parentFile?.mkdirs()
                                 target.outputStream().use { tar.copyTo(it, 64 * 1024) }
                             }
@@ -304,8 +315,8 @@ object VoicePlayer {
                     state = VoicePlayState.ERROR
                     message = when (kind) {
                         VoiceEngineKind.GOOGLE -> "Google voice failed. Try again or pick another voice."
-                        else -> "Offline voice failed to start (${e.javaClass.simpleName}). " +
-                            "Google voice still works — pick it in Voices."
+                        else -> "Offline voice failed (${e.message ?: e.javaClass.simpleName}). " +
+                            "Your selected voice was kept — retry, re-download the pack, or pick Google in Voices."
                     }
                     currentParagraph = -2
                 }
@@ -367,6 +378,8 @@ object VoicePlayer {
         for (i in chunks.indices) {
             if (my != token) break
             val audio = next.await()
+            if (audio.samples.isEmpty() || audio.sampleRate <= 0)
+                throw IllegalStateException("voice generated no audio")
             if (i + 1 < chunks.size) {
                 val nxt = chunks[i + 1]
                 next = scope.async(Dispatchers.Default) { tts.generate(nxt.text, sid, rate) }

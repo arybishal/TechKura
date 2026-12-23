@@ -44,14 +44,15 @@ object VoiceCatalog {
         "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/" +
             "kokoro-multi-lang-v1_0.tar.bz2",
         349_886_476L,
-        listOf("model.onnx", "voices.bin", "tokens.txt"),
+        listOf("model.onnx", "voices.bin", "tokens.txt",
+            "espeak-ng-data/phondata", "lexicon-us-en.txt", "lexicon-gb-en.txt"),
     )
     val piperPack = Pack(
         VoiceEngineKind.PIPER, "vits-piper-en_GB-alan-medium",
         "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/" +
             "vits-piper-en_GB-alan-medium.tar.bz2",
         67_220_121L,
-        listOf("en_GB-alan-medium.onnx", "tokens.txt"),
+        listOf("en_GB-alan-medium.onnx", "tokens.txt", "espeak-ng-data/phondata"),
     )
 
     fun pack(kind: VoiceEngineKind): Pack? = when (kind) {
@@ -136,4 +137,31 @@ object VoiceStateLogic {
         kind == VoiceEngineKind.GOOGLE || (packInstalled && abiSupported)
 
     fun clampSpeed(speed: Float): Float = speed.coerceIn(0.75f, 1.5f)
+}
+
+/** Pure voice-selection rules, unit-tested (v1.4.1 select bug fix). */
+object VoiceSelection {
+    fun parse(stored: String?): VoiceEngineKind =
+        VoiceEngineKind.values().firstOrNull { it.name == stored }
+            ?: VoiceEngineKind.GOOGLE
+
+    /** A downloaded pack can always be selected; Google always can. */
+    fun canSelect(kind: VoiceEngineKind, packInstalled: Boolean,
+                  abiSupported: Boolean): Boolean =
+        VoiceStateLogic.canUse(kind, packInstalled, abiSupported)
+
+    /** Download finishing auto-selects that voice. */
+    fun afterDownload(kind: VoiceEngineKind): VoiceEngineKind = kind
+
+    /** Deleting the selected pack falls back to Google, explicitly. */
+    fun afterDelete(deleted: VoiceEngineKind, current: VoiceEngineKind): VoiceEngineKind =
+        if (deleted == current) VoiceEngineKind.GOOGLE else current
+
+    /**
+     * Listen must use the selected voice. If its pack vanished, report
+     * unavailable (null) instead of silently reading with the default.
+     */
+    fun listenKind(selected: VoiceEngineKind, packInstalled: Boolean,
+                   abiSupported: Boolean): VoiceEngineKind? =
+        if (canSelect(selected, packInstalled, abiSupported)) selected else null
 }
