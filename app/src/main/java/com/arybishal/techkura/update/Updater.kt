@@ -26,17 +26,17 @@ object Updater {
     const val MANIFEST_URL = "https://api.github.com/repos/arybishal/TechKura/releases/latest"
 
     val recentFeatures = listOf(
-        "Fixed update download: install-permission guide, progress %, clear errors (v1.1.1)",
-        "Download in browser fallback if in-app update fails",
-        "New AI section: Today in AI, model launches, research, tools, policy (v1.1.0)",
-        "Offline reading: 150 tech + 150 AI articles saved, latest 30 days only",
+        "Fixed back button: one step back everywhere, double-back to exit (v1.2.0)",
+        "New light home top: clear logo, search, bell, country and offline count",
+        "Fully offline: 150 tech + 150 AI stories with full text and images saved",
+        "Latest-news alerts every 2 or 3 hours: up to 5 stories, quiet at night",
+        "Exact prices only from noon.com and Amazon.ae — no estimated prices",
+        "My Devices: noon + Amazon.ae price tracking with drop/rise alerts",
+        "AI section: Today in AI, model launches, research, tools, policy",
         "Device Specification: full 15-section spec sheets, works offline",
-        "Compare any phone: search or fetch live from web, differences-only, save offline",
-        "My Devices: price watch with history and drop/increase alerts",
-        "Notifications inbox: price, AI launch, upcoming phone and update alerts",
-        "Live tech & AI news with full in-app article reader",
-        "Country-wise prices with stores (Nepal, UAE, India, Qatar, Saudi Arabia, Malaysia)",
-        "Deals, EMI & customs calculators, AI Phone Finder",
+        "Compare any phone: search or fetch live from web, save offline",
+        
+        
         "Auto update check on open with Recent features popup",
     )
 
