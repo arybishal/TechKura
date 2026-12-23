@@ -134,20 +134,23 @@ class TechKuraTest {
     @Test fun freshnessPruneAndQuotas() {
         val now = System.currentTimeMillis()
         val day = 24L * 3600 * 1000
-        val items = (1..200).map { item("ai$it", "AI story $it", "OpenAI", now - it * 3600_000L, "AI") } +
-            (1..200).map { item("t$it", "Tech story $it", "GSMArena", now - it * 3600_000L, "Phones") } +
-            listOf(item("old", "Ancient AI news", "OpenAI", now - 31 * day, "AI"),
+        val items = (1..400).map { item("ai$it", "AI story $it", "OpenAI", now - it * 3600_000L, "AI") } +
+            (1..400).map { item("t$it", "Tech story $it", "GSMArena", now - it * 3600_000L, "Phones") } +
+            listOf(item("old", "Ancient AI news", "OpenAI", now - 46 * day, "AI"),
                 item("nodate", "No date story", "GSMArena", 0, "Phones"))
         val pruned = NewsStore.pruneItems(items, now)
-        assertEquals(150, pruned.count { AiClassify.isAi(it) })
-        assertEquals(150, pruned.count { !AiClassify.isAi(it) })
+        // v1.3.0 offline quota: 300 per section, 45-day window.
+        assertEquals(300, pruned.count { AiClassify.isAi(it) })
+        assertEquals(300, pruned.count { !AiClassify.isAi(it) })
+        assertEquals(300, NewsStore.MAX_TECH_ITEMS)
+        assertEquals(300, NewsStore.MAX_AI_ITEMS)
         assertTrue(pruned.none { it.id == "old" || it.id == "nodate" })
         assertTrue(pruned.zipWithNext().all { (x, y) -> x.publishedAt >= y.publishedAt })
     }
 
     @Test fun offlineBodyRoundTripAndCaps() {
         val now = System.currentTimeMillis()
-        val bodies = (1..400).associate {
+        val bodies = (1..800).associate {
             "id$it" to NewsStore.CachedBody("x".repeat(9000), now - it * 1000L)
         }
         val pruned = NewsStore.pruneBodies(bodies, now)
@@ -272,7 +275,7 @@ class TechKuraTest {
         assertTrue(Updater.httpErrorMessage(404).contains("404"))
         assertTrue(Updater.httpErrorMessage(403).contains("browser"))
         assertTrue(Updater.httpErrorMessage(503).contains("503"))
-        assertTrue(Updater.recentFeatures.first().contains("v1.2.0"))
+        assertTrue(Updater.recentFeatures.first().contains("v1.3.0"))
     }
 
     /** Regression v1.2.0: back closed the app from any screen. */
@@ -311,7 +314,7 @@ class TechKuraTest {
         assertTrue(NewsNotify.pick(items, emptySet(), now, now).isEmpty())
         // Seen list bounded.
         assertEquals(NewsNotify.MAX_SEEN_IDS,
-            NewsNotify.mergeSeen((1..700).map { "a$it" }, listOf("new")).size)
+            NewsNotify.mergeSeen((1..1400).map { "a$it" }, listOf("new")).size)
         assertTrue(NewsNotify.isQuietHour(23))
         assertTrue(NewsNotify.isQuietHour(3))
         assertFalse(NewsNotify.isQuietHour(12))
@@ -323,11 +326,11 @@ class TechKuraTest {
             ImageStore.fileNameFor("https://x/y.jpg"))
         assertNotEquals(ImageStore.fileNameFor("https://x/y.jpg"),
             ImageStore.fileNameFor("https://x/z.jpg"))
-        val entries = (1..400).map {
+        val entries = (1..800).map {
             ImageStore.Entry("img$it", 100_000L, it.toLong())
         }
         val delete = ImageStore.filesToDelete(entries, setOf("img1"))
-        // Count cap 320 and size cap both enforced; kept file goes last.
+        // Count cap (650) and size cap both enforced; kept file goes last.
         assertTrue(entries.size - delete.size <= ImageStore.MAX_IMAGES)
         assertFalse("img1" in delete && delete.size < 100)
         assertTrue(delete.contains("img2")) // oldest non-kept first
@@ -376,5 +379,72 @@ class TechKuraTest {
             PriceWatch.detectChange(4000, 3990).direction) // -10, 0.25%
         assertEquals(PriceWatch.Direction.ROSE,
             PriceWatch.detectChange(500, 506).direction) // +1.2%, +6
+    }
+
+    @Test fun noonCatalogApiParserAndDomExtractor() {
+        val now = System.currentTimeMillis()
+        val phone = PhoneData.byId("s25u")!!
+        // Documented noon catalog API shape (hits + url_slug/sku).
+        val apiJson = """{"hits":[
+          {"name":"Galaxy S25 Ultra 5G Dual SIM 256GB","brand":"Samsung",
+           "price":4499,"sale_price":3799,"sku":"N70012345V",
+           "url_slug":"samsung-galaxy-s25-ultra-5g-dual-sim",
+           "image_url":"https://f.nooncdn.com/p/x.jpg"},
+          {"name":"Galaxy S25 Ultra Case Cover","brand":"Generic",
+           "sale_price":59,"sku":"N70099999V","url_slug":"case-cover"},
+          {"name":"Galaxy S24 Ultra 256GB","brand":"Samsung",
+           "sale_price":2999,"sku":"N70055555V","url_slug":"galaxy-s24-ultra"}
+        ]}"""
+        val offers = StorePrice.parseNoon(apiJson, now)
+        assertEquals(3, offers.size)
+        val best = StorePrice.bestPerStore(phone, offers)
+        assertEquals(1, best.size)
+        assertEquals(3799.0, best.first().priceAed, 0.01) // sale_price wins
+        assertEquals(
+            "https://www.noon.com/uae-en/samsung-galaxy-s25-ultra-5g-dual-sim/N70012345V/p/",
+            best.first().url)
+        assertTrue(StorePrice.noonApiUrl("Galaxy S25 Ultra 256GB")
+            .startsWith("https://www.noon.com/_vs/nc/mp-customer-catalog-api/api/v3/u/search?q="))
+
+        // WebView DOM extractor JSON (evaluateJavascript-encoded string).
+        val domRaw = "\"[{\\\"title\\\":\\\"Samsung Galaxy S25 Ultra 256GB\\\"," +
+            "\\\"price\\\":3899,\\\"url\\\":\\\"https://www.amazon.ae/dp/B0AAAAAAAA\\\"}," +
+            "{\\\"title\\\":\\\"Galaxy S25 Ultra Case\\\",\\\"price\\\":59," +
+            "\\\"url\\\":\\\"https://www.amazon.ae/dp/B0BBBBBBBB\\\"}]\""
+        val dom = StorePrice.parseDomOffers(domRaw, "Amazon.ae", now)
+        assertEquals(2, dom.size)
+        val bestDom = StorePrice.bestPerStore(phone, dom)
+        assertEquals(3899.0, bestDom.first().priceAed, 0.01)
+        // Raw (unencoded) JSON and junk both handled safely.
+        assertEquals(1, StorePrice.parseDomOffers(
+            "[{\"title\":\"Samsung Galaxy S25 Ultra 256GB\",\"price\":\"3,899\"," +
+            "\"url\":\"https://www.amazon.ae/dp/B0AAAAAAAA\"}]",
+            "Amazon.ae", now).size)
+        assertTrue(StorePrice.parseDomOffers("null", "Amazon.ae", now).isEmpty())
+        assertTrue(StorePrice.parseDomOffers("not json", "noon", now).isEmpty())
+        assertTrue(StorePrice.AMAZON_DOM_JS.contains("s-search-result"))
+        assertTrue(StorePrice.NOON_DOM_JS.contains("/p/"))
+    }
+
+    @Test fun upcomingAndChinaLaunchData() {
+        val upcoming = PhoneData.enriched.filter { it.upcoming }
+        assertTrue("upcoming 10-15, was ${upcoming.size}",
+            upcoming.size in 10..15)
+        upcoming.forEach { phone ->
+            assertTrue(phone.expected.isNotBlank())
+            assertTrue(LaunchData.rumoredFor(phone).isNotEmpty())
+        }
+        assertTrue(LaunchData.chinaRecent.size >= 10)
+        LaunchData.chinaRecent.forEach { launch ->
+            assertTrue(launch.name.isNotBlank())
+            assertTrue(launch.launched.contains("China"))
+            assertTrue(launch.keySpecs.isNotBlank())
+            assertTrue(launch.globalNote.isNotBlank())
+            assertTrue((launch.chinaPriceCny ?: 0) > 0)
+        }
+        // China brands the user asked for are all represented.
+        val brands = LaunchData.chinaRecent.map { it.brand }.toSet()
+        assertTrue(brands.containsAll(
+            setOf("Xiaomi", "Vivo", "Oppo", "Honor", "Huawei", "Realme")))
     }
 }
