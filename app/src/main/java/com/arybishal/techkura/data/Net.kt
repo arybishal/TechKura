@@ -16,6 +16,7 @@ object Net {
                 setRequestProperty("User-Agent", UA)
                 setRequestProperty("Accept", "text/html,application/xhtml+xml,application/rss+xml,application/xml;q=0.9,*/*;q=0.8")
                 setRequestProperty("Accept-Encoding", "gzip")
+                setRequestProperty("Accept-Language", "en-AE,en;q=0.9")
                 instanceFollowRedirects = true
             }
             if (conn.responseCode !in 200..299) { conn.disconnect(); return null }
@@ -24,6 +25,32 @@ object Net {
             val text = BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).use { it.readText() }
             conn.disconnect()
             text.takeIf { it.isNotBlank() }
+        } catch (_: Exception) { null }
+    }
+
+    /** Download raw bytes (images) with a hard size cap; null on any failure. */
+    fun getBytes(url: String, maxBytes: Long, timeoutMs: Int = 15000): ByteArray? {
+        return try {
+            val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                connectTimeout = timeoutMs; readTimeout = timeoutMs
+                setRequestProperty("User-Agent", UA)
+                setRequestProperty("Accept", "image/*,*/*;q=0.8")
+                instanceFollowRedirects = true
+            }
+            if (conn.responseCode !in 200..299) { conn.disconnect(); return null }
+            if (conn.contentLengthLong > maxBytes) { conn.disconnect(); return null }
+            val out = java.io.ByteArrayOutputStream()
+            conn.inputStream.use { input ->
+                val buf = ByteArray(16 * 1024)
+                while (true) {
+                    val n = input.read(buf)
+                    if (n < 0) break
+                    out.write(buf, 0, n)
+                    if (out.size() > maxBytes) { conn.disconnect(); return null }
+                }
+            }
+            conn.disconnect()
+            out.toByteArray().takeIf { it.isNotEmpty() }
         } catch (_: Exception) { null }
     }
 }

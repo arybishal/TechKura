@@ -139,8 +139,15 @@ object CompareSpec {
             )),
             Section("Misc", listOf(
                 extra("Colors", "colors"),
-                row("Price", priceA, priceB,
-                    lower(a.priceUsd.takeIf { it > 0 }, b.priceUsd.takeIf { it > 0 })),
+                // Exact noon / Amazon.ae AED price only; winner only
+                // when both sides have a real store price.
+                row("Price (noon / Amazon.ae)", priceA, priceB,
+                    lower(
+                        Regex("AED\\s*([\\d,]+)").find(priceA)
+                            ?.groupValues?.get(1)?.replace(",", "")?.toDoubleOrNull(),
+                        Regex("AED\\s*([\\d,]+)").find(priceB)
+                            ?.groupValues?.get(1)?.replace(",", "")?.toDoubleOrNull(),
+                    )),
             )),
         )
     }

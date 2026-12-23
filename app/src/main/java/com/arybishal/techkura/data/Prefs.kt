@@ -83,15 +83,55 @@ class Prefs(context: Context) {
         saveBodies(all)
     }
 
-    /** Bytes used by offline news data (items + article bodies). */
-    fun offlineCacheBytes(): Long =
-        listOf("news_cache.json", "article_bodies.json")
+    // ---- Offline images (files/images/, capped by ImageStore rules) ----
+
+    fun imageDir(): File = File(dir, "images").apply { try { mkdirs() } catch (_: Exception) { } }
+
+    fun cachedImageFile(url: String): File? =
+        try {
+            File(imageDir(), ImageStore.fileNameFor(url))
+                .takeIf { it.exists() && it.length() > 0 }
+        } catch (_: Exception) { null }
+
+    fun saveImage(url: String, bytes: ByteArray): Boolean = try {
+        if (bytes.isEmpty() || bytes.size > ImageStore.MAX_IMAGE_BYTES) false
+        else { File(imageDir(), ImageStore.fileNameFor(url)).writeBytes(bytes); true }
+    } catch (_: Exception) { false }
+
+    fun cachedImageCount(): Int =
+        try { imageDir().listFiles()?.count { it.isFile && it.length() > 0 } ?: 0 }
+        catch (_: Exception) { 0 }
+
+    /** Delete cached images beyond count/size caps; current stories last. */
+    fun pruneImages(keepUrls: Collection<String>) {
+        try {
+            val files = imageDir().listFiles()?.filter { it.isFile } ?: return
+            val keep = keepUrls.map { ImageStore.fileNameFor(it) }.toSet()
+            val entries = files.map {
+                ImageStore.Entry(it.name, it.length(), it.lastModified())
+            }
+            val byName = files.associateBy { it.name }
+            ImageStore.filesToDelete(entries, keep).forEach { name ->
+                try { byName[name]?.delete() } catch (_: Exception) { }
+            }
+        } catch (_: Exception) { }
+    }
+
+    /** Bytes used by offline news data (items + bodies + images). */
+    fun offlineCacheBytes(): Long {
+        val textBytes = listOf("news_cache.json", "article_bodies.json")
             .sumOf { try { file(it).length() } catch (_: Exception) { 0L } }
+        val imageBytes = try {
+            imageDir().listFiles()?.sumOf { it.length() } ?: 0L
+        } catch (_: Exception) { 0L }
+        return textBytes + imageBytes
+    }
 
     fun clearOfflineData() {
         listOf("news_cache.json", "article_bodies.json").forEach {
             try { file(it).delete() } catch (_: Exception) { }
         }
+        try { imageDir().listFiles()?.forEach { it.delete() } } catch (_: Exception) { }
         sp.edit().remove("news_cache").apply()
     }
 
@@ -121,6 +161,15 @@ class Prefs(context: Context) {
     }
 
     // ---- My Devices price watch + notifications inbox ----
+
+    // ---- Exact noon / Amazon.ae offers cache (last known real prices) ----
+
+    fun storeOffers(): Map<String, List<StoreOffer>> =
+        StorePrice.decodeOffers(readFile("store_offers.json"))
+
+    fun saveStoreOffers(map: Map<String, List<StoreOffer>>) {
+        writeFile("store_offers.json", StorePrice.encodeOffers(map))
+    }
 
     fun myDevices(): List<MyDevice> = PriceWatch.decode(readFile("my_devices.json"))
 
@@ -158,4 +207,28 @@ class Prefs(context: Context) {
     var notifyUpdate: Boolean
         get() = sp.getBoolean("notify_update", true)
         set(v) = sp.edit().putBoolean("notify_update", v).apply()
+
+    // ---- Periodic latest-news notifications ----
+
+    var notifyNews: Boolean
+        get() = sp.getBoolean("notify_news", true)
+        set(v) = sp.edit().putBoolean("notify_news", v).apply()
+
+    /** Check interval in hours: 2, 3, or 0 = off. */
+    var newsNotifyHours: Int
+        get() = sp.getInt("news_notify_hours", 3)
+        set(v) = sp.edit().putInt("news_notify_hours", v).apply()
+
+    var lastNewsNotifyCheck: Long
+        get() = sp.getLong("news_notify_check", 0)
+        set(v) = sp.edit().putLong("news_notify_check", v).apply()
+
+    fun notifiedNewsIds(): List<String> =
+        (readFile("notified_news.json") ?: "")
+            .split("\n").map { it.trim() }.filter { it.isNotBlank() }
+
+    fun saveNotifiedNewsIds(ids: List<String>) {
+        writeFile("notified_news.json",
+            ids.take(NewsNotify.MAX_SEEN_IDS).joinToString("\n"))
+    }
 }
