@@ -4,6 +4,7 @@ import android.content.Context
 import java.io.File
 
 class Prefs(context: Context) {
+    val appContext: Context = context.applicationContext
     private val sp = context.getSharedPreferences("techkura", Context.MODE_PRIVATE)
     private val dir: File = context.filesDir
 

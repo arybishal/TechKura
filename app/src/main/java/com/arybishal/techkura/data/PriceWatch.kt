@@ -65,7 +65,10 @@ object PriceWatch {
      * price and shows store links, never an estimate.
      */
     fun checkOffers(phone: Phone): List<PricePoint> =
-        StorePrice.fetchOffers(phone).map { offer ->
+        pointsFrom(StorePrice.fetchOffers(phone))
+
+    fun pointsFrom(offers: List<StoreOffer>): List<PricePoint> =
+        offers.map { offer ->
             PricePoint(
                 amount = Math.round(offer.priceAed),
                 currency = "AED",

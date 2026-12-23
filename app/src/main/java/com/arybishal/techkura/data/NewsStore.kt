@@ -5,19 +5,21 @@ import org.json.JSONObject
 
 /**
  * Offline news cache rules (pure Kotlin, unit-testable).
- * Freshness: nothing older than 30 days is kept — at fetch time or in cache.
- * Size caps keep storage small: max items, max cached article bodies
- * (text only, no images), max chars per body and in total.
+ * Freshness: nothing older than 45 days is kept — at fetch time or in
+ * cache. The window was extended from 30 days in v1.3.0 so the
+ * 300-per-section offline quota can actually fill for AI news.
+ * Size caps keep storage bounded: max items, max cached article
+ * bodies, max chars per body and in total.
  */
 object NewsStore {
-    const val MAX_AGE_MS = 30L * 24 * 3600 * 1000
-    /** Offline quotas: ~150 tech + ~150 AI stories, latest within 30 days. */
-    const val MAX_TECH_ITEMS = 150
-    const val MAX_AI_ITEMS = 150
+    const val MAX_AGE_MS = 45L * 24 * 3600 * 1000
+    /** Offline quotas: 300 tech + 300 AI stories, latest within 45 days. */
+    const val MAX_TECH_ITEMS = 300
+    const val MAX_AI_ITEMS = 300
     const val MAX_ITEMS = MAX_TECH_ITEMS + MAX_AI_ITEMS
-    const val MAX_BODIES = 300
+    const val MAX_BODIES = 600
     const val MAX_BODY_CHARS = 8_000
-    const val MAX_TOTAL_BODY_CHARS = 1_800_000
+    const val MAX_TOTAL_BODY_CHARS = 3_600_000
 
     data class CachedBody(val body: String, val savedAt: Long)
 
@@ -25,7 +27,7 @@ object NewsStore {
         publishedAt > 0 && publishedAt >= nowMs - MAX_AGE_MS
 
     /** Latest-first, de-duplicated, fresh-only, quota-balanced:
-     *  up to 150 AI + 150 tech stories so neither section starves offline. */
+     *  up to 300 AI + 300 tech stories so neither section starves offline. */
     fun pruneItems(items: List<NewsItem>, nowMs: Long): List<NewsItem> {
         val fresh = items.filter { isFresh(it.publishedAt, nowMs) }
             .sortedByDescending { it.publishedAt }

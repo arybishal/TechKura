@@ -9,12 +9,16 @@ import java.util.zip.GZIPInputStream
 object Net {
     const val UA = "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Mobile Safari/537.36 TechKura/1.0"
 
-    fun get(url: String, timeoutMs: Int = 15000): String? {
+    fun get(
+        url: String, timeoutMs: Int = 15000,
+        headers: Map<String, String> = emptyMap(),
+    ): String? {
         return try {
             val conn = (URL(url).openConnection() as HttpURLConnection).apply {
                 connectTimeout = timeoutMs; readTimeout = timeoutMs
                 setRequestProperty("User-Agent", UA)
                 setRequestProperty("Accept", "text/html,application/xhtml+xml,application/rss+xml,application/xml;q=0.9,*/*;q=0.8")
+                headers.forEach { (k, v) -> setRequestProperty(k, v) }
                 setRequestProperty("Accept-Encoding", "gzip")
                 setRequestProperty("Accept-Language", "en-AE,en;q=0.9")
                 instanceFollowRedirects = true

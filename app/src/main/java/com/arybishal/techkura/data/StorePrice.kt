@@ -23,6 +23,15 @@ object StorePrice {
         "https://www.noon.com/uae-en/search/?q=" +
             URLEncoder.encode(query, "UTF-8").replace("+", "%20")
 
+    /**
+     * noon's public catalog JSON API (the same one noon.com search
+     * uses). Geolocates to UAE/AED for UAE networks. Primary noon
+     * route since v1.3.0 — the HTML search page is JS/bot-walled.
+     */
+    fun noonApiUrl(query: String): String =
+        "https://www.noon.com/_vs/nc/mp-customer-catalog-api/api/v3/u/search?q=" +
+            URLEncoder.encode(query, "UTF-8").replace("+", "%20")
+
     fun amazonSearchUrl(query: String): String =
         "https://www.amazon.ae/s?k=" +
             URLEncoder.encode(query, "UTF-8").replace("+", "+")
@@ -158,10 +167,14 @@ object StorePrice {
     }
 
     private fun noonOfferFrom(obj: JSONObject, nowMs: Long): StoreOffer? {
-        val name = listOf("name", "title", "product_name", "productName")
+        val rawName = listOf("name", "title", "product_name", "productName")
             .firstNotNullOfOrNull { key ->
                 obj.optString(key).takeIf { it.length >= 10 }
             } ?: return null
+        val brand = obj.optString("brand").trim()
+        val name = if (brand.isNotBlank() &&
+            !rawName.startsWith(brand, ignoreCase = true)) "$brand $rawName"
+            else rawName
         val price = listOf("sale_price", "salePrice", "price", "now_price", "offer_price")
             .firstNotNullOfOrNull { key ->
                 when (val v = obj.opt(key)) {
@@ -176,8 +189,12 @@ object StorePrice {
             } ?: return null
         val slug = listOf("url", "slug", "canonical_url", "link")
             .firstNotNullOfOrNull { key -> obj.optString(key).takeIf { it.isNotBlank() } }
+        val urlSlug = obj.optString("url_slug").ifBlank { obj.optString("urlSlug") }
         val sku = obj.optString("sku").ifBlank { obj.optString("id") }
         val url = when {
+            // Catalog API shape: https://www.noon.com/uae-en/{url_slug}/{sku}/p/
+            urlSlug.isNotBlank() && sku.isNotBlank() ->
+                "https://www.noon.com/uae-en/$urlSlug/$sku/p/"
             slug == null && sku.isBlank() -> return null
             slug != null && slug.startsWith("http") -> slug
             slug != null -> "https://www.noon.com" +
@@ -212,24 +229,129 @@ object StorePrice {
         return out.distinctBy { it.url }
     }
 
-    // ---- Live fetch (blocking; call off-main) ----
+    // ---- WebView DOM extractor results (JSON from evaluateJavascript) ----
 
     /**
-     * Fetch exact offers from noon + amazon.ae only.
-     * Empty list = unavailable/blocked/not found; caller must show
+     * Parse the JSON array produced by the in-app WebView DOM
+     * extractors: [{"title":..,"price":..,"url":..}, ...]. Used when
+     * plain HTTP is bot-blocked (amazon.ae) or the noon API fails.
+     * Pure/testable; invalid rows are dropped, never guessed.
+     */
+    fun parseDomOffers(json: String?, store: String, nowMs: Long): List<StoreOffer> {
+        if (json.isNullOrBlank() || json == "null") return emptyList()
+        // evaluateJavascript returns a JSON-encoded string; decode it
+        // properly when present, else treat input as raw JSON.
+        val text = try {
+            (org.json.JSONTokener(json.trim()).nextValue() as? String)
+                ?: json.trim()
+        } catch (_: Exception) { json.trim() }
+        return try {
+            val arr = JSONArray(text)
+            (0 until arr.length()).mapNotNull { i ->
+                val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                val title = o.optString("title").trim()
+                val price = when (val v = o.opt("price")) {
+                    is Number -> v.toDouble()
+                    is String -> v.replace(Regex("[^0-9.]"), "").toDoubleOrNull()
+                    else -> null
+                } ?: return@mapNotNull null
+                val url = o.optString("url").trim()
+                if (title.length < 8 || price !in 50.0..30000.0 ||
+                    !url.startsWith("https://")) null
+                else StoreOffer(store, title, price, url, nowMs)
+            }.distinctBy { it.url + it.title }
+        } catch (_: Exception) { emptyList() }
+    }
+
+    /** JS run inside the hidden WebView on an amazon.ae search page. */
+    val AMAZON_DOM_JS: String = """
+        (function(){try{
+          var out=[];
+          var cards=document.querySelectorAll(
+            'div[data-component-type="s-search-result"]');
+          cards.forEach(function(c){
+            var t=c.querySelector('h2 span')||c.querySelector('h2');
+            var p=c.querySelector('.a-price .a-offscreen')||
+                  c.querySelector('.a-offscreen');
+            var a=c.querySelector('h2 a')||c.querySelector('a.a-link-normal');
+            if(!t||!p) return;
+            var price=parseFloat(p.textContent.replace(/[^0-9.]/g,''));
+            var href=a?a.href:'';
+            if(t.textContent.trim().length>=8&&price>0&&href)
+              out.push({title:t.textContent.trim(),price:price,url:href});
+          });
+          return JSON.stringify(out.slice(0,30));
+        }catch(e){return '[]';}})()
+    """.trimIndent()
+
+    /** JS run inside the hidden WebView on a noon search page. */
+    val NOON_DOM_JS: String = """
+        (function(){try{
+          var out=[];var seen={};
+          document.querySelectorAll('a[href*="/p/"]').forEach(function(a){
+            var href=a.href; if(seen[href]) return;
+            var box=a;
+            for(var i=0;i<5&&box.parentElement;i++){
+              box=box.parentElement;
+              if(/AED|د\.إ/.test(box.textContent||'')) break;
+            }
+            var text=(box.textContent||'').replace(/\s+/g,' ');
+            var m=text.match(/(?:AED|د\.إ)\s*([0-9,]+(?:\.[0-9]{1,2})?)/);
+            if(!m) return;
+            var img=a.querySelector('img')||box.querySelector('img');
+            var title=(img&&(img.alt||img.title))||a.getAttribute('title')||'';
+            title=title.trim();
+            if(title.length<8) return;
+            seen[href]=1;
+            out.push({title:title,
+              price:parseFloat(m[1].replace(/,/g,'')),
+              url:href});
+          });
+          return JSON.stringify(out.slice(0,30));
+        }catch(e){return '[]';}})()
+    """.trimIndent()
+
+    // ---- Live fetch (blocking; call off-main) ----
+
+    /** noon via its public catalog JSON API. Empty = blocked/none. */
+    fun fetchNoonApi(phone: Phone): List<StoreOffer> {
+        val raw = Net.get(
+            noonApiUrl(queryFor(phone)), 20000,
+            headers = mapOf(
+                "Accept" to "application/json",
+                "Accept-Language" to "en-AE,en;q=0.9",
+            ),
+        ) ?: return emptyList()
+        return parseNoon(raw, System.currentTimeMillis())
+    }
+
+    /** noon via the HTML search page (fallback route). */
+    fun fetchNoonHtml(phone: Phone): List<StoreOffer> {
+        val raw = Net.get(noonSearchUrl(queryFor(phone)), 20000)
+            ?: return emptyList()
+        return parseNoon(raw, System.currentTimeMillis())
+    }
+
+    /** amazon.ae via plain HTTP search HTML (often bot-blocked). */
+    fun fetchAmazonHtml(phone: Phone): List<StoreOffer> {
+        val html = Net.get(amazonSearchUrl(queryFor(phone)), 20000)
+            ?: return emptyList()
+        return parseAmazon(html, System.currentTimeMillis())
+    }
+
+    /**
+     * Exact offers from noon + amazon.ae only, plain-HTTP routes:
+     * noon catalog API first, then noon HTML, plus amazon.ae HTML.
+     * The WebView fallback (WebPriceFetcher) covers stores still
+     * missing after this. Empty = unavailable; caller must show
      * "Price unavailable" + store links, never an estimate.
      */
     fun fetchOffers(phone: Phone): List<StoreOffer> {
         if (phone.upcoming) return emptyList()
-        val now = System.currentTimeMillis()
-        val query = queryFor(phone)
         val offers = mutableListOf<StoreOffer>()
-        Net.get(amazonSearchUrl(query), 20000)?.let { html ->
-            offers += parseAmazon(html, now)
-        }
-        Net.get(noonSearchUrl(query), 20000)?.let { raw ->
-            offers += parseNoon(raw, now)
-        }
+        offers += fetchNoonApi(phone)
+        if (offers.none { it.store == "noon" }) offers += fetchNoonHtml(phone)
+        offers += fetchAmazonHtml(phone)
         return bestPerStore(phone, offers)
     }
 

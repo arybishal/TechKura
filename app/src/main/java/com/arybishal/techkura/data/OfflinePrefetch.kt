@@ -9,7 +9,7 @@ import java.util.concurrent.TimeUnit
  *
  * Everything fetched once must stay readable offline afterwards:
  * story list + full article text + hero/thumbnail images, within the
- * NewsStore (150 tech + 150 AI, 30 days) and ImageStore caps.
+ * NewsStore (300 tech + 300 AI, 45 days) and ImageStore caps.
  */
 object OfflinePrefetch {
 
@@ -25,7 +25,7 @@ object OfflinePrefetch {
                         Rss.parse(xml, src)
                             .filter { NewsStore.isFresh(it.publishedAt, System.currentTimeMillis()) }
                             .sortedByDescending { it.publishedAt }
-                            .take(40)
+                            .take(80)
                     } catch (_: Exception) { emptyList() }
                 }
             }.flatMap { future ->

@@ -9,9 +9,9 @@ import java.security.MessageDigest
  * stories' images are kept first.
  */
 object ImageStore {
-    const val MAX_IMAGES = 320
+    const val MAX_IMAGES = 650
     const val MAX_IMAGE_BYTES = 600_000L
-    const val MAX_TOTAL_BYTES = 28L * 1024 * 1024
+    const val MAX_TOTAL_BYTES = 56L * 1024 * 1024
 
     fun fileNameFor(url: String): String {
         val digest = MessageDigest.getInstance("SHA-256")

@@ -7,7 +7,7 @@ package com.arybishal.techkura.data
  */
 object NewsNotify {
     const val MAX_PER_CHECK = 5
-    const val MAX_SEEN_IDS = 600
+    const val MAX_SEEN_IDS = 1200
     val FREQUENCY_CHOICES = listOf(2, 3, 0) // hours; 0 = off
 
     /** Importance score: recency dominates, launches/breaking get a boost
