@@ -228,6 +228,17 @@ class Prefs(context: Context) {
         (readFile("notified_news.json") ?: "")
             .split("\n").map { it.trim() }.filter { it.isNotBlank() }
 
+    // ---- Listen voices (v1.4.0) ----
+    var voiceKind: String
+        get() = sp.getString("voice_kind", "GOOGLE") ?: "GOOGLE"
+        set(v) = sp.edit().putString("voice_kind", v).apply()
+    var kokoroSpeakerId: Int
+        get() = sp.getInt("kokoro_speaker", 31)
+        set(v) = sp.edit().putInt("kokoro_speaker", v).apply()
+    var listenSpeed: Float
+        get() = sp.getFloat("listen_speed", 1f)
+        set(v) = sp.edit().putFloat("listen_speed", v).apply()
+
     fun saveNotifiedNewsIds(ids: List<String>) {
         writeFile("notified_news.json",
             ids.take(NewsNotify.MAX_SEEN_IDS).joinToString("\n"))
