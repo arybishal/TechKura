@@ -89,8 +89,9 @@ class TechKuraTest {
         val all = listOf(Icons.Home, Icons.News, Icons.Phone, Icons.Compare,
             Icons.Tag, Icons.Bookmark, Icons.Search, Icons.Back, Icons.Share,
             Icons.Refresh, Icons.Camera, Icons.Check, Icons.Settings,
-            Icons.Bell, Icons.Calc, Icons.Spark, Icons.Copy)
-        assertEquals(17, all.size)
+            Icons.Bell, Icons.Calc, Icons.Spark, Icons.Copy,
+            Icons.Play, Icons.Pause, Icons.Stop, Icons.Speaker)
+        assertEquals(21, all.size)
         all.forEach { assertTrue(it.name, it.name.isNotBlank()) }
     }
 
@@ -275,7 +276,7 @@ class TechKuraTest {
         assertTrue(Updater.httpErrorMessage(404).contains("404"))
         assertTrue(Updater.httpErrorMessage(403).contains("browser"))
         assertTrue(Updater.httpErrorMessage(503).contains("503"))
-        assertTrue(Updater.recentFeatures.first().contains("v1.3.1"))
+        assertTrue(Updater.recentFeatures.first().contains("v1.4.0"))
     }
 
     /** Regression v1.2.0: back closed the app from any screen. */
@@ -501,5 +502,48 @@ class TechKuraTest {
             "</script></head><body><p>tiny</p></body></html>")
         assertEquals(2, ld.paragraphs.size)
         assertTrue(ld.paragraphs[0].startsWith("First full paragraph"))
+    }
+
+    @Test fun speechChunkingKeepsParagraphIndexAndSkipsImages() {
+        val paras = listOf(
+            "## Camera and display",
+            "[img]https://img.example.com/x.jpg",
+            "The phone launches in January. It has a big battery. " +
+                "Price starts at two thousand dirhams in the UAE stores.",
+            "\u2022 Key point about charging speed and wireless charging here",
+        )
+        val chunks = SpeechText.chunk(paras, "Galaxy S26 leak")
+        assertEquals(-1, chunks[0].paragraphIndex)
+        assertEquals("Galaxy S26 leak", chunks[0].text)
+        assertTrue(chunks.any { it.paragraphIndex == 0 && it.text == "Camera and display" })
+        assertTrue(chunks.none { it.paragraphIndex == 1 })
+        assertTrue(chunks.any { it.paragraphIndex == 2 && "big battery" in it.text })
+        assertTrue(chunks.any { it.paragraphIndex == 3 && it.text.startsWith("Key point") })
+        assertTrue(chunks.all { it.text.length <= 280 })
+        // Long paragraph splits into multiple bounded chunks.
+        val long = SpeechText.chunk(listOf("Sentence number one is here. ".repeat(40)))
+        assertTrue(long.size > 3)
+        assertTrue(long.all { it.text.length <= 280 && it.paragraphIndex == 0 })
+        assertTrue(SpeechText.chunk(emptyList()).isEmpty())
+    }
+
+    @Test fun voiceStateLogic() {
+        assertEquals(VoicePlayState.PAUSED,
+            VoiceStateLogic.afterToggle(VoicePlayState.PLAYING))
+        assertEquals(VoicePlayState.PLAYING,
+            VoiceStateLogic.afterToggle(VoicePlayState.PAUSED))
+        assertEquals(VoicePlayState.IDLE,
+            VoiceStateLogic.afterToggle(VoicePlayState.IDLE))
+        assertTrue(VoiceStateLogic.canUse(VoiceEngineKind.GOOGLE, false, false))
+        assertTrue(VoiceStateLogic.canUse(VoiceEngineKind.KOKORO, true, true))
+        assertFalse(VoiceStateLogic.canUse(VoiceEngineKind.KOKORO, false, true))
+        assertFalse(VoiceStateLogic.canUse(VoiceEngineKind.PIPER, true, false))
+        assertEquals(0.75f, VoiceStateLogic.clampSpeed(0.5f), 0f)
+        assertEquals(1.5f, VoiceStateLogic.clampSpeed(2f), 0f)
+        // Catalog: verified pack sizes + speaker ids
+        assertEquals(349_886_476L, VoiceCatalog.kokoroPack.downloadBytes)
+        assertEquals(67_220_121L, VoiceCatalog.piperPack.downloadBytes)
+        assertEquals(31, VoiceCatalog.speaker(31).id)
+        assertEquals(3, VoiceCatalog.speaker(999).id.let { VoiceCatalog.speaker(3).id })
     }
 }
