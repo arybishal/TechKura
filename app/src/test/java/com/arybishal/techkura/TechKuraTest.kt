@@ -211,7 +211,7 @@ class TechKuraTest {
         var device = MyDevice(PhoneData.byId("s25u")!!, "AE")
         repeat(80) { i ->
             device = PriceWatch.addPoint(device,
-                PricePoint(1000L + i, "AED", "test", 1000L + i, true))
+                PricePoint(1000L + i, "AED", "noon", 1000L + i, true))
         }
         assertEquals(PriceWatch.MAX_HISTORY, device.history.size)
         val decoded = PriceWatch.decode(PriceWatch.encode(listOf(device)))
@@ -272,6 +272,109 @@ class TechKuraTest {
         assertTrue(Updater.httpErrorMessage(404).contains("404"))
         assertTrue(Updater.httpErrorMessage(403).contains("browser"))
         assertTrue(Updater.httpErrorMessage(503).contains("503"))
-        assertTrue(Updater.recentFeatures.first().contains("v1.1.1"))
+        assertTrue(Updater.recentFeatures.first().contains("v1.2.0"))
+    }
+
+    /** Regression v1.2.0: back closed the app from any screen. */
+    @Test fun backNavDecisions() {
+        val now = 100_000L
+        // Detail/reader/settings: pop one step, never exit.
+        assertEquals(BackNav.Action.POP_OVERLAY,
+            BackNav.decide(overlayDepth = 2, tabIsHome = false, 0, now))
+        assertEquals(BackNav.Action.POP_OVERLAY,
+            BackNav.decide(overlayDepth = 1, tabIsHome = true, now - 500, now))
+        // Tab screens go Home.
+        assertEquals(BackNav.Action.GO_HOME,
+            BackNav.decide(overlayDepth = 0, tabIsHome = false, 0, now))
+        // Home root: first back asks, second within window exits.
+        assertEquals(BackNav.Action.CONFIRM_EXIT,
+            BackNav.decide(overlayDepth = 0, tabIsHome = true, 0, now))
+        assertEquals(BackNav.Action.EXIT,
+            BackNav.decide(overlayDepth = 0, tabIsHome = true, now - 1000, now))
+        assertEquals(BackNav.Action.CONFIRM_EXIT,
+            BackNav.decide(overlayDepth = 0, tabIsHome = true, now - 5000, now))
+    }
+
+    @Test fun newsNotifyPickDedupeCapQuiet() {
+        val now = System.currentTimeMillis()
+        val hour = 3600_000L
+        fun story(id: String, agoH: Long, title: String = "Story $id") =
+            NewsItem(id, title, "", "", null, "https://example.com/$id",
+                "Src", "Tech", now - agoH * hour)
+        val items = (1..10).map { story("s$it", it.toLong()) } +
+            story("old", 30) + story("seen", 1)
+        val picked = NewsNotify.pick(items, setOf("seen"), now - 12 * hour, now)
+        assertEquals(5, picked.size) // cap 5
+        assertTrue(picked.none { it.id == "seen" || it.id == "old" })
+        assertEquals(picked.size, picked.map { it.id }.distinct().size)
+        // Nothing new since last check -> nothing notified.
+        assertTrue(NewsNotify.pick(items, emptySet(), now, now).isEmpty())
+        // Seen list bounded.
+        assertEquals(NewsNotify.MAX_SEEN_IDS,
+            NewsNotify.mergeSeen((1..700).map { "a$it" }, listOf("new")).size)
+        assertTrue(NewsNotify.isQuietHour(23))
+        assertTrue(NewsNotify.isQuietHour(3))
+        assertFalse(NewsNotify.isQuietHour(12))
+        assertFalse(NewsNotify.isQuietHour(7))
+    }
+
+    @Test fun imageStoreCapsAndNames() {
+        assertEquals(ImageStore.fileNameFor("https://x/y.jpg"),
+            ImageStore.fileNameFor("https://x/y.jpg"))
+        assertNotEquals(ImageStore.fileNameFor("https://x/y.jpg"),
+            ImageStore.fileNameFor("https://x/z.jpg"))
+        val entries = (1..400).map {
+            ImageStore.Entry("img$it", 100_000L, it.toLong())
+        }
+        val delete = ImageStore.filesToDelete(entries, setOf("img1"))
+        // Count cap 320 and size cap both enforced; kept file goes last.
+        assertTrue(entries.size - delete.size <= ImageStore.MAX_IMAGES)
+        assertFalse("img1" in delete && delete.size < 100)
+        assertTrue(delete.contains("img2")) // oldest non-kept first
+    }
+
+    @Test fun storePriceParsersAndMatching() {
+        val now = System.currentTimeMillis()
+        val phone = PhoneData.byId("s25u")!!
+        val amazonHtml = """
+          <div data-asin="B0AAAAAAAA"><h2><span>Samsung Galaxy S25 Ultra 5G 256GB Titanium</span></h2>
+          <span class="a-price"><span class="a-offscreen">AED 3,899.00</span></span></div>
+          <div data-asin="B0BBBBBBBB"><h2><span>Galaxy S25 Ultra Case Cover Shockproof</span></h2>
+          <span class="a-offscreen">AED 59.00</span></div>
+          <div data-asin="B0CCCCCCCC"><h2><span>Samsung Galaxy S24 Ultra 256GB</span></h2>
+          <span class="a-offscreen">AED 2,999.00</span></div>
+        """.trimIndent()
+        val amazon = StorePrice.parseAmazon(amazonHtml, now)
+        assertEquals(3, amazon.size)
+        val bestAmazon = StorePrice.bestPerStore(phone, amazon)
+        assertEquals(1, bestAmazon.size)
+        assertEquals(3899.0, bestAmazon.first().priceAed, 0.01)
+        assertEquals("https://www.amazon.ae/dp/B0AAAAAAAA", bestAmazon.first().url)
+
+        val noonJson = """{"hits":[{"name":"Samsung Galaxy S25 Ultra 256GB 5G",
+          "sale_price":3799,"url":"/uae-en/samsung-galaxy-s25-ultra/N123/p/"},
+          {"name":"Samsung Galaxy S25 Ultra 512GB 5G","sale_price":4299,
+          "url":"/uae-en/samsung-galaxy-s25-ultra-512/N124/p/"}]}"""
+        val noon = StorePrice.parseNoon(noonJson, now)
+        assertEquals(2, noon.size)
+        val bestNoon = StorePrice.bestPerStore(phone, noon)
+        assertEquals(3799.0, bestNoon.first().priceAed, 0.01) // 256GB variant
+        assertTrue(bestNoon.first().url.startsWith("https://www.noon.com/uae-en/"))
+
+        // Accessory + wrong model rejected; offers cache round-trips.
+        assertTrue(StorePrice.matchScore(phone, "S25 Ultra case cover") < 0)
+        assertTrue(StorePrice.matchScore(phone, "Samsung Galaxy S24 Ultra") < 0)
+        val cache = mapOf(phone.id to (bestAmazon + bestNoon))
+        val decoded = StorePrice.decodeOffers(StorePrice.encodeOffers(cache))
+        assertEquals(2, decoded[phone.id]?.size)
+        assertEquals(3799.0,
+            decoded[phone.id]!!.minOf { it.priceAed }, 0.01)
+        // Price-change threshold: AED 20 or 1% (min AED 5).
+        assertEquals(PriceWatch.Direction.DROPPED,
+            PriceWatch.detectChange(4000, 3975).direction) // -25 AED
+        assertEquals(PriceWatch.Direction.SAME,
+            PriceWatch.detectChange(4000, 3990).direction) // -10, 0.25%
+        assertEquals(PriceWatch.Direction.ROSE,
+            PriceWatch.detectChange(500, 506).direction) // +1.2%, +6
     }
 }
