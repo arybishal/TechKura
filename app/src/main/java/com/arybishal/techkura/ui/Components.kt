@@ -20,25 +20,41 @@ import androidx.compose.ui.unit.dp
 import com.arybishal.techkura.data.Net
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.net.HttpURLConnection
-import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
 
 private val bitmapCache = ConcurrentHashMap<String, androidx.compose.ui.graphics.ImageBitmap>()
 
+/** Decode with downsampling so big hero images cannot OOM the app. */
+private fun decodeSampled(bytes: ByteArray): androidx.compose.ui.graphics.ImageBitmap? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+    var sample = 1
+    while (bounds.outWidth / sample > 1280 || bounds.outHeight / sample > 1280) sample *= 2
+    val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+    return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)?.asImageBitmap()
+}
+
+/**
+ * Image with offline disk cache: prefetched images render with no
+ * network at all; a network load also saves the file for next time.
+ */
 @Composable
 fun NetImage(url: String?, modifier: Modifier = Modifier, contentScale: ContentScale = ContentScale.Crop) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     var bmp by remember(url) { mutableStateOf(url?.let { bitmapCache[it] }) }
     LaunchedEffect(url) {
         if (url.isNullOrBlank() || bmp != null) return@LaunchedEffect
         val loaded = withContext(Dispatchers.IO) {
             try {
-                val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 12000; readTimeout = 12000
-                    setRequestProperty("User-Agent", Net.UA); instanceFollowRedirects = true
+                val prefs = com.arybishal.techkura.data.Prefs(context)
+                val cachedFile = prefs.cachedImageFile(url)
+                val bytes = if (cachedFile != null) {
+                    try { cachedFile.readBytes() } catch (_: Exception) { null }
+                } else {
+                    Net.getBytes(url, com.arybishal.techkura.data.ImageStore.MAX_IMAGE_BYTES, 12000)
+                        ?.also { prefs.saveImage(url, it) }
                 }
-                if (conn.responseCode !in 200..299) null
-                else conn.inputStream.use { BitmapFactory.decodeStream(it) }?.asImageBitmap()
+                bytes?.let { decodeSampled(it) }
             } catch (_: Exception) { null }
         }
         if (loaded != null) { bitmapCache[url] = loaded; bmp = loaded }

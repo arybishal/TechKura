@@ -1,6 +1,8 @@
 package com.arybishal.techkura.ui
 
 import android.Manifest
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -30,15 +32,27 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-fun phonePriceText(state: AppState, phone: Phone): String =
-    if (phone.priceUsd > 0) Countries.priceText(phone, state.country) else "Price —"
+/** Exact noon / Amazon.ae price only — never an estimate. */
+fun phonePriceText(state: AppState, phone: Phone): String {
+    if (phone.upcoming) return "Not launched yet"
+    val best = state.bestOffer(phone)
+    return if (best != null) "${best.priceText} · ${best.store}"
+    else "Price unavailable"
+}
+
+fun priceCheckedLabel(state: AppState, phone: Phone): String {
+    val checked = state.storePrices[phone.id]?.maxOfOrNull { it.checkedAt } ?: 0L
+    return if (checked > 0) "noon / Amazon.ae · checked " +
+        SimpleDateFormat("d MMM HH:mm", Locale.ENGLISH).format(Date(checked))
+    else "Check noon / Amazon.ae for the exact price"
+}
 
 @Composable
 fun ScreenTopBar(state: AppState, title: String, actions: @Composable () -> Unit = {}) {
     Row(Modifier.fillMaxWidth().background(Color.White)
         .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = { state.overlay = null }) { Icon(Icons.Back, "Back", tint = TK.Ink) }
+        IconButton(onClick = { state.popOverlay() }) { Icon(Icons.Back, "Back", tint = TK.Ink) }
         Text(title, style = MaterialTheme.typography.titleLarge, color = TK.Ink,
             modifier = Modifier.weight(1f))
         actions()
@@ -239,7 +253,10 @@ fun CompareScreen(state: AppState) {
     var pickingSlot by remember { mutableStateOf<Int?>(null) }
     val a = state.compareIds.getOrNull(0)?.let { state.phoneById(it) }
     val b = state.compareIds.getOrNull(1)?.let { state.phoneById(it) }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+    LaunchedEffect(a?.id, b?.id) {
+        state.ensurePrices(listOfNotNull(a, b))
+    }
+    Column(Modifier.fillMaxSize().verticalScroll(state.compareScroll)) {
         Row(Modifier.fillMaxWidth().padding(16.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically) {
@@ -328,7 +345,7 @@ fun CompareScreen(state: AppState) {
             Column(Modifier.background(Color.White)) {
                 state.savedComparisons.forEach { cmp ->
                     Row(Modifier.fillMaxWidth()
-                        .clickable { state.overlay = Overlay.SavedComparisonView(cmp) }
+                        .clickable { state.push(Overlay.SavedComparisonView(cmp)) }
                         .padding(horizontal = 16.dp, vertical = 13.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
@@ -364,7 +381,7 @@ fun SavedComparisonScreen(state: AppState, cmp: SavedComparison) {
         ScreenTopBar(state, "Saved Comparison") {
             TextButton(onClick = {
                 state.savedComparisons = state.prefs.deleteComparison(cmp.id)
-                state.overlay = null
+                state.popOverlay()
                 state.toast = "Saved comparison deleted"
             }) { Text("Delete", color = TK.Red) }
         }
@@ -422,6 +439,7 @@ fun MyDevicesScreen(state: AppState) {
                     scope.launch {
                         withContext(Dispatchers.IO) { runPriceChecks(context, force = true) }
                         state.refreshMyDevices(); state.refreshAlerts()
+                        state.storePrices = state.prefs.storeOffers()
                         checking = false
                         state.toast = "Prices checked"
                     }
@@ -430,8 +448,8 @@ fun MyDevicesScreen(state: AppState) {
                     Text(if (checking) "Checking…" else "Check prices now", color = TK.Navy)
                 }
             }
-            Text("Price in ${state.country.name} (${state.country.currency}) · " +
-                "checked on open + about every 6 hours · alert on 1%+ change",
+            Text("Exact prices from noon.com + Amazon.ae (AED) · checked on " +
+                "open + about every 6 hours · alert on AED 20+ / 1%+ change",
                 style = MaterialTheme.typography.bodySmall, color = TK.Muted,
                 modifier = Modifier.padding(horizontal = 16.dp))
             Spacer(Modifier.height(10.dp))
@@ -440,8 +458,8 @@ fun MyDevicesScreen(state: AppState) {
                     color = TK.Muted, modifier = Modifier.padding(16.dp))
             }
             state.myDevices.forEach { device ->
-                val country = Countries.byCode(device.countryCode)
                 val latest = device.latest
+                val storeOffers = state.storePrices[device.phone.id].orEmpty()
                 Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
                     .clip(RoundedCornerShape(10.dp)).background(Color.White).padding(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -453,19 +471,24 @@ fun MyDevicesScreen(state: AppState) {
                         Column(Modifier.weight(1f)) {
                             Text(device.phone.name,
                                 style = MaterialTheme.typography.titleMedium, color = TK.Ink)
-                            Text(
-                                if (latest != null && latest.amount > 0)
-                                    Countries.format(latest.amount, country)
-                                else phonePriceText(state, device.phone),
+                            Text(phonePriceText(state, device.phone),
                                 color = TK.Red, fontWeight = FontWeight.ExtraBold,
                                 style = MaterialTheme.typography.titleMedium)
                             Text(
-                                if (latest != null)
-                                    "${latest.source} · last checked " +
-                                        SimpleDateFormat("d MMM HH:mm", Locale.ENGLISH)
-                                            .format(Date(latest.checkedAt)) +
-                                        if (latest.live) " · live" else " · estimate"
-                                else "Not checked yet — tap Check prices now",
+                                when {
+                                    device.lastCheckedAt > 0 ->
+                                        "Last checked " + SimpleDateFormat(
+                                            "d MMM HH:mm", Locale.ENGLISH)
+                                            .format(Date(device.lastCheckedAt)) +
+                                            if (storeOffers.isEmpty() && latest == null)
+                                                " · price unavailable on noon / Amazon.ae"
+                                            else ""
+                                    latest != null ->
+                                        "${latest.source} · " + SimpleDateFormat(
+                                            "d MMM HH:mm", Locale.ENGLISH)
+                                            .format(Date(latest.checkedAt))
+                                    else -> "Not checked yet — tap Check prices now"
+                                },
                                 style = MaterialTheme.typography.bodySmall, color = TK.Muted)
                         }
                         TextButton(onClick = {
@@ -485,28 +508,52 @@ fun MyDevicesScreen(state: AppState) {
                                     style = MaterialTheme.typography.bodySmall,
                                     color = TK.Muted, modifier = Modifier.weight(1f))
                                 Text(if (point.amount > 0)
-                                        Countries.format(point.amount, country) else "—",
+                                        "AED ${"%,d".format(point.amount)}" else "—",
                                     style = MaterialTheme.typography.bodySmall, color = TK.Ink)
                                 Spacer(Modifier.width(8.dp))
-                                Text(if (point.live) "live" else "est.",
+                                Text(point.source,
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = if (point.live) TK.Green else TK.Muted)
+                                    color = TK.Green)
                             }
                         }
                     }
                     Spacer(Modifier.height(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         OutlinedButton(onClick = {
-                            state.overlay = Overlay.PhoneDetail(device.phone.id)
+                            state.push(Overlay.PhoneDetail(device.phone.id))
                         }, shape = RoundedCornerShape(8.dp)) {
                             Text("Full specs", color = TK.Navy)
                         }
                         OutlinedButton(onClick = {
                             state.compareIds = listOf(device.phone.id) +
                                 state.compareIds.filter { it != device.phone.id }.take(1)
-                            state.tab = Tab.Compare; state.overlay = null
+                            state.goTab(Tab.Compare)
                         }, shape = RoundedCornerShape(8.dp)) {
                             Text("Compare", color = TK.Navy)
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        val noonOffer = storeOffers.firstOrNull { it.store == "noon" }
+                        val amazonOffer = storeOffers.firstOrNull { it.store == "Amazon.ae" }
+                        OutlinedButton(onClick = {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(
+                                noonOffer?.url ?: StorePrice.noonSearchUrl(
+                                    StorePrice.queryFor(device.phone)))))
+                        }, shape = RoundedCornerShape(8.dp)) {
+                            Text(
+                                if (noonOffer != null) "noon · ${noonOffer.priceText}"
+                                else "Search noon", color = TK.Navy)
+                        }
+                        OutlinedButton(onClick = {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(
+                                amazonOffer?.url ?: StorePrice.amazonSearchUrl(
+                                    StorePrice.queryFor(device.phone)))))
+                        }, shape = RoundedCornerShape(8.dp)) {
+                            Text(
+                                if (amazonOffer != null)
+                                    "Amazon.ae · ${amazonOffer.priceText}"
+                                else "Search Amazon.ae", color = TK.Navy)
                         }
                     }
                 }
@@ -522,6 +569,7 @@ fun MyDevicesScreen(state: AppState) {
             scope.launch {
                 withContext(Dispatchers.IO) { runPriceChecks(context, force = true) }
                 state.refreshMyDevices(); state.refreshAlerts()
+                        state.storePrices = state.prefs.storeOffers()
             }
         }
     }
@@ -541,16 +589,17 @@ fun NotificationsScreen(state: AppState) {
             }) { Text("Clear", color = TK.Red) }
         }
         if (state.alerts.isEmpty()) {
-            Text("No notifications yet. Price changes, AI model launches, " +
-                "upcoming phones and app updates will appear here.",
+            Text("No notifications yet. Latest news, price changes, AI model " +
+                "launches, upcoming phones and app updates will appear here.",
                 color = TK.Muted, modifier = Modifier.padding(24.dp))
         }
-        LazyColumn(Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize(), state = state.notificationsList) {
             items(state.alerts) { alert ->
                 val icon = when (alert.type) {
                     "price" -> Icons.Tag
                     "update" -> Icons.Refresh
                     "ai" -> Icons.Spark
+                    "news" -> Icons.News
                     else -> Icons.Phone
                 }
                 Row(Modifier.fillMaxWidth()
@@ -561,12 +610,15 @@ fun NotificationsScreen(state: AppState) {
                         }
                         state.prefs.saveAlerts(state.alerts)
                         when (alert.type) {
-                            "price" -> state.overlay = Overlay.MyDevices
-                            "update" -> state.overlay = Overlay.Settings
-                            "ai" -> state.news.firstOrNull { it.id == alert.targetId }
-                                ?.let { state.overlay = Overlay.Article(it) }
-                                ?: run { state.tab = Tab.AI; state.overlay = null }
-                            else -> state.overlay = Overlay.PhoneDetail(alert.targetId)
+                            "price" -> state.push(Overlay.MyDevices)
+                            "update" -> state.push(Overlay.Settings)
+                            "ai", "news" -> state.news.firstOrNull { it.id == alert.targetId }
+                                ?.let { state.push(Overlay.Article(it)) }
+                                ?: run {
+                                    state.goTab(
+                                        if (alert.type == "ai") Tab.AI else Tab.News)
+                                }
+                            else -> state.push(Overlay.PhoneDetail(alert.targetId))
                         }
                     }
                     .padding(horizontal = 16.dp, vertical = 14.dp),

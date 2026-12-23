@@ -37,9 +37,9 @@ private fun todayLabel(): String =
 
 @Composable
 fun PhonesScreen(state: AppState, deviceSpecMode: Boolean = false) {
-    var query by remember { mutableStateOf("") }
-    var brand by remember { mutableStateOf("All") }
-    var sort by remember { mutableStateOf("Score") }
+    var query by remember { mutableStateOf(state.phonesQuery) }
+    var brand by remember { mutableStateOf(state.phonesBrand) }
+    var sort by remember { mutableStateOf(state.phonesSort) }
     var fetching by remember { mutableStateOf(false) }
     var fetchError by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
@@ -52,16 +52,17 @@ fun PhonesScreen(state: AppState, deviceSpecMode: Boolean = false) {
                 it.chipset.contains(query, true))
     }
     list = when (sort) {
-        "Price ↑" -> list.sortedBy { it.priceUsd }
-        "Price ↓" -> list.sortedByDescending { it.priceUsd }
+        "Price ↑" -> list.sortedBy { state.bestOffer(it)?.priceAed ?: Double.MAX_VALUE }
+        "Price ↓" -> list.sortedByDescending { state.bestOffer(it)?.priceAed ?: 0.0 }
         "Camera" -> list.sortedByDescending { it.cameraScore }
         "Battery" -> list.sortedByDescending { it.batteryMah }
         else -> list.sortedByDescending { it.score }
     }
+    LaunchedEffect(list.map { it.id }) { state.ensurePrices(list.take(24)) }
     Column(Modifier.fillMaxSize()) {
         if (deviceSpecMode) ScreenTopBar(state, "Device Specification")
         OutlinedTextField(
-            value = query, onValueChange = { query = it; fetchError = null },
+            value = query, onValueChange = { query = it; state.phonesQuery = it; fetchError = null },
             placeholder = { Text("Search phones, brands, chips…") },
             leadingIcon = { Icon(Icons.Search, null, tint = TK.Muted) },
             singleLine = true,
@@ -76,7 +77,7 @@ fun PhonesScreen(state: AppState, deviceSpecMode: Boolean = false) {
             items(brands) { b ->
                 val sel = b == brand
                 Box(Modifier.clip(RoundedCornerShape(20.dp)).background(if (sel) TK.Navy else Color.White)
-                    .clickable { brand = b }.padding(horizontal = 14.dp, vertical = 8.dp)) {
+                    .clickable { brand = b; state.phonesBrand = b }.padding(horizontal = 14.dp, vertical = 8.dp)) {
                     Text(b, color = if (sel) Color.White else TK.Ink, style = MaterialTheme.typography.labelMedium)
                 }
             }
@@ -86,13 +87,13 @@ fun PhonesScreen(state: AppState, deviceSpecMode: Boolean = false) {
             items(listOf("Score", "Camera", "Battery", "Price ↑", "Price ↓")) { s ->
                 val sel = s == sort
                 Box(Modifier.clip(RoundedCornerShape(20.dp)).background(if (sel) TK.Red else TK.ChipBg)
-                    .clickable { sort = s }.padding(horizontal = 14.dp, vertical = 8.dp)) {
+                    .clickable { sort = s; state.phonesSort = s }.padding(horizontal = 14.dp, vertical = 8.dp)) {
                     Text(s, color = if (sel) Color.White else TK.Ink, style = MaterialTheme.typography.labelMedium)
                 }
             }
         }
-        Text("${list.size} phones · prices in ${state.country.name} (${state.country.currency}) · " +
-            "specs saved offline, auto-refresh when online",
+        Text("${list.size} phones · exact prices from noon / Amazon.ae (AED) · " +
+            "specs saved offline",
             style = MaterialTheme.typography.bodySmall, color = TK.Muted,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
         if (query.isNotBlank()) {
@@ -103,7 +104,7 @@ fun PhonesScreen(state: AppState, deviceSpecMode: Boolean = false) {
                     fetching = false
                     if (phone != null) {
                         state.rememberWebPhone(phone)
-                        state.overlay = Overlay.PhoneDetail(phone.id)
+                        state.push(Overlay.PhoneDetail(phone.id))
                     } else {
                         fetchError = "Couldn't fetch \"$query\" from the web. " +
                             "Check the name and internet, then try again."
@@ -121,7 +122,8 @@ fun PhonesScreen(state: AppState, deviceSpecMode: Boolean = false) {
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
             }
         }
-        LazyColumn(Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize(),
+            state = if (deviceSpecMode) state.specsList else state.phonesList) {
             items(list) { phone -> PhoneRow(state, phone) }
         }
     }
@@ -130,7 +132,7 @@ fun PhonesScreen(state: AppState, deviceSpecMode: Boolean = false) {
 @Composable
 fun PhoneRow(state: AppState, phone: Phone) {
     Row(Modifier.fillMaxWidth().background(Color.White)
-        .clickable { state.overlay = Overlay.PhoneDetail(phone.id) }
+        .clickable { state.push(Overlay.PhoneDetail(phone.id)) }
         .padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
         if (phone.imageUrl != null) {
             NetImage(phone.imageUrl, Modifier.size(56.dp).clip(RoundedCornerShape(10.dp)))
@@ -188,14 +190,14 @@ fun SpecRow(label: String, value: String) {
 
 @Composable
 fun PhoneDetailScreen(state: AppState, id: String) {
-    val phone = state.phoneById(id) ?: run { state.overlay = null; return }
+    val phone = state.phoneById(id) ?: run { state.popOverlay(); return }
     val context = LocalContext.current
-    val country = state.country
-    val basePrice = Countries.priceOf(phone, country)
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(phone.id) { state.ensurePrices(listOf(phone)) }
     Column(Modifier.fillMaxSize().background(TK.Bg)) {
         Row(Modifier.fillMaxWidth().background(Color.White).padding(horizontal = 8.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { state.overlay = null }) { Icon(Icons.Back, "Back", tint = TK.Ink) }
+            IconButton(onClick = { state.popOverlay() }) { Icon(Icons.Back, "Back", tint = TK.Ink) }
             Text(phone.brand, style = MaterialTheme.typography.titleSmall, color = TK.Navy,
                 modifier = Modifier.weight(1f))
             IconButton(onClick = { state.toggleWatch(phone.id) }) {
@@ -205,7 +207,7 @@ fun PhoneDetailScreen(state: AppState, id: String) {
                 val send = Intent(Intent.ACTION_SEND).apply {
                     type = "text/plain"
                     putExtra(Intent.EXTRA_TEXT,
-                        "${phone.name} — ${Countries.priceText(phone, country)} in ${country.name} (TechKura)")
+                        "${phone.name} — ${phonePriceText(state, phone)} (TechKura)")
                 }
                 context.startActivity(Intent.createChooser(send, "Share phone"))
             }) { Icon(Icons.Share, "Share", tint = TK.Muted) }
@@ -222,7 +224,7 @@ fun PhoneDetailScreen(state: AppState, id: String) {
                         Spacer(Modifier.height(6.dp))
                         Text(phonePriceText(state, phone), color = TK.Red,
                             style = MaterialTheme.typography.titleLarge)
-                        Text("estimated price in ${country.name} · last updated ${todayLabel()}" +
+                        Text(priceCheckedLabel(state, phone) +
                             if (phone.isWebFetched) " · specs fetched from web, saved offline" else "",
                             style = MaterialTheme.typography.bodySmall, color = TK.Muted)
                     }
@@ -254,7 +256,7 @@ fun PhoneDetailScreen(state: AppState, id: String) {
                         // Jump into Compare with this phone preselected.
                         state.compareIds = listOf(phone.id) +
                             state.compareIds.filter { it != phone.id }.take(1)
-                        state.tab = Tab.Compare; state.overlay = null
+                        state.goTab(Tab.Compare)
                     }, colors = ButtonDefaults.buttonColors(containerColor = TK.Navy),
                         shape = RoundedCornerShape(8.dp), modifier = Modifier.weight(1f).height(48.dp)) {
                         Text("Compare")
@@ -274,66 +276,75 @@ fun PhoneDetailScreen(state: AppState, id: String) {
                 Spacer(Modifier.height(6.dp))
                 phone.cons.forEach { Text("✕  $it", color = TK.Red, style = MaterialTheme.typography.bodyMedium) }
             }
-            SectionHeader("Where to Buy — ${country.name}")
+            SectionHeader("Exact Price — noon / Amazon.ae")
             Column(Modifier.background(Color.White)) {
-                country.stores.take(4).forEachIndexed { i, store ->
-                    val varied = (basePrice * (1.0 + (i - 1) * 0.015)).toLong()
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(store, style = MaterialTheme.typography.titleSmall, color = TK.Ink)
-                            Text("Estimated · last updated ${todayLabel()}",
-                                style = MaterialTheme.typography.bodySmall, color = TK.Muted)
+                val offers = state.storePrices[phone.id].orEmpty()
+                    .sortedBy { it.priceAed }
+                if (phone.upcoming) {
+                    Text("Not launched yet (${phone.expected}). Exact noon / " +
+                        "Amazon.ae price will appear here after launch — " +
+                        "no estimated price is shown.",
+                        color = TK.Muted, style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.padding(16.dp))
+                } else if (offers.isEmpty()) {
+                    Text("Price unavailable — check noon / Amazon.ae. " +
+                        "TechKura shows only exact store prices, never estimates.",
+                        color = TK.Muted, style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.padding(16.dp))
+                } else {
+                    offers.forEach { offer ->
+                        Row(Modifier.fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(offer.store, style = MaterialTheme.typography.titleSmall,
+                                    color = TK.Ink)
+                                EllipsisText(offer.title,
+                                    MaterialTheme.typography.bodySmall, 2, TK.Muted)
+                                Text("Checked " + SimpleDateFormat(
+                                    "d MMM HH:mm", Locale.ENGLISH)
+                                    .format(Date(offer.checkedAt)),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = TK.Muted)
+                            }
+                            Text(offer.priceText, fontWeight = FontWeight.ExtraBold,
+                                color = TK.Red)
+                            Spacer(Modifier.width(12.dp))
+                            Button(onClick = {
+                                context.startActivity(Intent(Intent.ACTION_VIEW,
+                                    Uri.parse(offer.url)))
+                            }, colors = ButtonDefaults.buttonColors(containerColor = TK.Red),
+                                shape = RoundedCornerShape(8.dp)) { Text("Buy") }
                         }
-                        Text(Countries.format(varied, country), fontWeight = FontWeight.ExtraBold, color = TK.Ink)
-                        Spacer(Modifier.width(12.dp))
-                        Button(onClick = {
-                            val q = Uri.encode("${phone.name} buy ${country.name}")
-                            context.startActivity(Intent(Intent.ACTION_VIEW,
-                                Uri.parse("https://www.google.com/search?q=$q")))
-                        }, colors = ButtonDefaults.buttonColors(containerColor = TK.Red),
-                            shape = RoundedCornerShape(8.dp)) { Text("Buy") }
+                        Hairline()
                     }
-                    Hairline()
                 }
-                Text("Prices are converted estimates, auto-refresh planned. Confirm final price at store.",
-                    style = MaterialTheme.typography.bodySmall, color = TK.Muted,
-                    modifier = Modifier.padding(16.dp))
-            }
-            SectionHeader("Price in Other Countries")
-            Column(Modifier.background(Color.White)) {
-                Countries.all.forEach { c ->
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 11.dp)) {
-                        Text(c.name, style = MaterialTheme.typography.bodyMedium, color = TK.Ink,
-                            modifier = Modifier.weight(1f))
-                        Text(Countries.priceText(phone, c), style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = if (c.code == country.code) FontWeight.ExtraBold else FontWeight.Normal,
-                            color = if (c.code == country.code) TK.Red else TK.Ink)
-                    }
-                    Hairline()
-                }
-            }
-            SectionHeader("Price History (6 months, est.)")
-            Column(Modifier.background(Color.White).padding(16.dp)) {
-                val months = listOf("Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
-                val factors = listOf(1.10, 1.07, 1.05, 1.03, 1.01, 1.00)
-                val max = factors.max()
-                Row(Modifier.fillMaxWidth().height(110.dp), verticalAlignment = Alignment.Bottom,
-                    horizontalArrangement = Arrangement.SpaceEvenly) {
-                    months.forEachIndexed { i, m ->
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Box(Modifier.width(30.dp)
-                                .height((86 * factors[i] / max).dp)
-                                .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp))
-                                .background(if (i == months.lastIndex) TK.Red else TK.Navy))
-                            Spacer(Modifier.height(6.dp))
-                            Text(m, style = MaterialTheme.typography.bodySmall, color = TK.Muted)
+                if (!phone.upcoming) {
+                    Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedButton(onClick = {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(
+                                StorePrice.noonSearchUrl(StorePrice.queryFor(phone)))))
+                        }, shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.weight(1f)) {
+                            Text("Search noon", color = TK.Navy)
+                        }
+                        OutlinedButton(onClick = {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(
+                                StorePrice.amazonSearchUrl(StorePrice.queryFor(phone)))))
+                        }, shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.weight(1f)) {
+                            Text("Search Amazon.ae", color = TK.Navy)
+                        }
+                        OutlinedButton(onClick = {
+                            scope.launch { state.ensurePrices(listOf(phone), force = true) }
+                        }, shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.weight(1f)) {
+                            Text(if (state.pricesLoading) "Checking…" else "Re-check",
+                                color = TK.Navy)
                         }
                     }
                 }
-                Spacer(Modifier.height(8.dp))
-                Text("Now ${Countries.format(basePrice, country)} — lowest in 6 months (estimate).",
-                    style = MaterialTheme.typography.bodySmall, color = TK.Muted)
             }
             SectionHeader("Device Specification — Full")
             SpecSections(
@@ -347,38 +358,58 @@ fun PhoneDetailScreen(state: AppState, id: String) {
 
 @Composable
 fun DealsScreen(state: AppState) {
-    val country = state.country
-    val deals = PhoneData.enriched.filter { !it.upcoming }.sortedByDescending { it.dealPercent }.take(10)
-    LazyColumn(Modifier.fillMaxSize()) {
-        item { SectionHeader("Top Deals in ${country.name}") }
-        items(deals) { phone ->
-            val now = Countries.priceOf(phone, country)
-            val old = Countries.convert(phone.oldPriceUsd, country)
+    val context = LocalContext.current
+    val phones = PhoneData.enriched.filter { !it.upcoming }
+    LaunchedEffect(Unit) { state.ensurePrices(phones) }
+    val priced = phones.mapNotNull { phone ->
+        state.bestOffer(phone)?.let { phone to it }
+    }.sortedBy { it.second.priceAed }
+    LazyColumn(Modifier.fillMaxSize(), state = state.dealsList) {
+        item { SectionHeader("Exact Prices — noon / Amazon.ae") }
+        if (state.pricesLoading) {
+            item {
+                Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(color = TK.Navy,
+                        modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(10.dp))
+                    Text("Checking exact prices on noon / Amazon.ae…",
+                        color = TK.Muted, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+        if (priced.isEmpty() && !state.pricesLoading) {
+            item {
+                Text("Price unavailable right now — noon / Amazon.ae could " +
+                    "not be checked. Open a phone and tap Search noon / " +
+                    "Search Amazon.ae. No estimated prices are shown.",
+                    color = TK.Muted, modifier = Modifier.padding(16.dp))
+            }
+        }
+        items(priced) { (phone, offer) ->
             Row(Modifier.fillMaxWidth().background(Color.White)
-                .clickable { state.overlay = Overlay.PhoneDetail(phone.id) }
-                .padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.clip(RoundedCornerShape(8.dp)).background(TK.Red)
-                    .padding(horizontal = 8.dp, vertical = 6.dp)) {
-                    Text("-${phone.dealPercent}%", color = Color.White, fontWeight = FontWeight.ExtraBold,
-                        style = MaterialTheme.typography.labelMedium)
-                }
-                Spacer(Modifier.width(12.dp))
+                .clickable { state.push(Overlay.PhoneDetail(phone.id)) }
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(phone.name, style = MaterialTheme.typography.titleMedium, color = TK.Ink)
-                    Text("${country.stores.first()} · est. · last updated ${todayLabel()}",
+                    Text(phone.name, style = MaterialTheme.typography.titleMedium,
+                        color = TK.Ink)
+                    Text("${offer.store} · checked " + SimpleDateFormat(
+                        "d MMM HH:mm", Locale.ENGLISH).format(Date(offer.checkedAt)),
                         style = MaterialTheme.typography.bodySmall, color = TK.Muted)
-                    Row {
-                        Text(Countries.format(now, country), color = TK.Red,
-                            fontWeight = FontWeight.ExtraBold)
-                        Spacer(Modifier.width(8.dp))
-                        Text(Countries.format(old, country), color = TK.Muted,
-                            style = MaterialTheme.typography.bodyMedium,
-                            textDecoration = TextDecoration.LineThrough)
-                    }
+                    Text(offer.priceText, color = TK.Red,
+                        fontWeight = FontWeight.ExtraBold,
+                        style = MaterialTheme.typography.titleMedium)
                 }
+                Button(onClick = {
+                    context.startActivity(Intent(Intent.ACTION_VIEW,
+                        Uri.parse(offer.url)))
+                }, colors = ButtonDefaults.buttonColors(containerColor = TK.Red),
+                    shape = RoundedCornerShape(8.dp)) { Text("Buy") }
                 Text(if (phone.id in state.watchIds) "★" else "☆",
                     color = if (phone.id in state.watchIds) TK.Amber else TK.Muted,
-                    modifier = Modifier.clickable { state.toggleWatch(phone.id) }.padding(8.dp))
+                    modifier = Modifier.clickable { state.toggleWatch(phone.id) }
+                        .padding(8.dp))
             }
             Hairline()
         }
@@ -434,7 +465,7 @@ fun Calculators(state: AppState) {
                     fontWeight = FontWeight.ExtraBold, color = TK.Navy,
                     style = MaterialTheme.typography.titleMedium)
                 Text("Estimate only — one phone for personal use may be duty-free within allowance; " +
-                    "rules change, confirm at customs. Nepal shop price for comparison uses retail estimate in phone pages.",
+                    "rules change, confirm at customs.",
                     style = MaterialTheme.typography.bodySmall, color = TK.Muted)
             }
         }
@@ -451,7 +482,7 @@ fun Calculators(state: AppState) {
                         color = if (c.code == country.code) TK.Red else TK.Ink)
                 }
             }
-            Text("Retail estimate rates incl. local markup/taxes.",
+            Text("Approximate conversion rates — not store prices.",
                 style = MaterialTheme.typography.bodySmall, color = TK.Muted)
         }
     }
@@ -472,27 +503,32 @@ fun CalcField(label: String, value: String, onChange: (String) -> Unit) {
 
 @Composable
 fun FinderScreen(state: AppState) {
-    var budgetUsd by remember { mutableFloatStateOf(800f) }
+    var budgetAed by remember { mutableFloatStateOf(3000f) }
+    LaunchedEffect(Unit) {
+        state.ensurePrices(PhoneData.enriched.filter { !it.upcoming })
+    }
     var priority by remember { mutableStateOf("Overall") }
     val priorities = listOf("Overall", "Camera", "Battery", "Performance", "Display")
     fun scoreOf(p: Phone) = when (priority) {
         "Camera" -> p.cameraScore; "Battery" -> p.batteryScore
         "Performance" -> p.perfScore; "Display" -> p.displayScore; else -> p.score
     }
-    val results = PhoneData.enriched.filter { !it.upcoming && it.priceUsd <= budgetUsd }
-        .sortedByDescending { scoreOf(it) }.take(8)
+    val results = PhoneData.enriched.filter { phone ->
+        !phone.upcoming &&
+            (state.bestOffer(phone)?.priceAed ?: Double.MAX_VALUE) <= budgetAed
+    }.sortedByDescending { scoreOf(it) }.take(8)
     Column(Modifier.fillMaxSize().background(TK.Bg)) {
         Row(Modifier.fillMaxWidth().background(Color.White).padding(horizontal = 8.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { state.overlay = null }) { Icon(Icons.Back, "Back", tint = TK.Ink) }
+            IconButton(onClick = { state.popOverlay() }) { Icon(Icons.Back, "Back", tint = TK.Ink) }
             Text("AI Phone Finder", style = MaterialTheme.typography.titleLarge, color = TK.Ink)
         }
         Hairline()
         Column(Modifier.background(Color.White).padding(16.dp)) {
-            Text("Budget: up to ${Countries.format(Countries.convert(budgetUsd.toDouble(), state.country), state.country)} in ${state.country.name}",
+            Text("Budget: up to AED ${"%,.0f".format(budgetAed)} (exact noon / Amazon.ae prices)",
                 style = MaterialTheme.typography.titleMedium, color = TK.Ink)
-            Slider(value = budgetUsd, onValueChange = { budgetUsd = it },
-                valueRange = 200f..1500f, steps = 25,
+            Slider(value = budgetAed, onValueChange = { budgetAed = it },
+                valueRange = 500f..6000f, steps = 55,
                 colors = SliderDefaults.colors(thumbColor = TK.Red, activeTrackColor = TK.Navy))
             Text("What matters most?", style = MaterialTheme.typography.titleSmall, color = TK.Ink)
             Spacer(Modifier.height(8.dp))
@@ -507,12 +543,15 @@ fun FinderScreen(state: AppState) {
                 }
             }
             Spacer(Modifier.height(8.dp))
-            Text("Ranked by $priority score inside your budget (smart filter over the phone database).",
+            Text("Ranked by $priority score. Only phones with an exact " +
+                "noon / Amazon.ae price inside your budget are shown" +
+                if (state.pricesLoading) " · checking prices…" else ".",
                 style = MaterialTheme.typography.bodySmall, color = TK.Muted)
         }
-        LazyColumn(Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize(), state = state.finderList) {
             if (results.isEmpty()) item {
-                Text("No phones in this budget. Increase the budget slider.",
+                Text("No phones with a confirmed noon / Amazon.ae price in " +
+                    "this budget yet. Increase the budget or wait for the price check.",
                     color = TK.Muted, modifier = Modifier.padding(20.dp))
             }
             items(results) { phone -> PhoneRow(state, phone) }
@@ -524,19 +563,19 @@ fun FinderScreen(state: AppState) {
 fun SavedScreen(state: AppState) {
     val savedNews = state.news.filter { it.id in state.savedIds }
     val watched = PhoneData.enriched.filter { it.id in state.watchIds }
-    LazyColumn(Modifier.fillMaxSize()) {
+    LazyColumn(Modifier.fillMaxSize(), state = state.savedList) {
         item { ScreenTopBar(state, "Saved") }
         item {
             Column(Modifier.padding(horizontal = 16.dp)) {
                 listOf(
                     Triple("My Devices", "${state.myDevices.size} devices · price watch + alerts",
-                        Icons.Phone) to { state.overlay = Overlay.MyDevices },
+                        Icons.Phone) to { state.push(Overlay.MyDevices) },
                     Triple("Saved Comparisons", "${state.savedComparisons.size} saved · viewable offline",
-                        Icons.Compare) to { state.tab = Tab.Compare; state.overlay = null },
+                        Icons.Compare) to { state.goTab(Tab.Compare) },
                     Triple("Notifications", "${state.unreadAlerts} unread",
-                        Icons.Bell) to { state.overlay = Overlay.Notifications },
+                        Icons.Bell) to { state.push(Overlay.Notifications) },
                     Triple("Settings", "Country, updates, offline data, recent features",
-                        Icons.Settings) to { state.overlay = Overlay.Settings },
+                        Icons.Settings) to { state.push(Overlay.Settings) },
                 ).forEach { (info, action) ->
                     val (title, sub, icon) = info
                     Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)
