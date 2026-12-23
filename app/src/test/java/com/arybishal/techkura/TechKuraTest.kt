@@ -89,8 +89,8 @@ class TechKuraTest {
         val all = listOf(Icons.Home, Icons.News, Icons.Phone, Icons.Compare,
             Icons.Tag, Icons.Bookmark, Icons.Search, Icons.Back, Icons.Share,
             Icons.Refresh, Icons.Camera, Icons.Check, Icons.Settings,
-            Icons.Bell, Icons.Calc, Icons.Spark)
-        assertEquals(16, all.size)
+            Icons.Bell, Icons.Calc, Icons.Spark, Icons.Copy)
+        assertEquals(17, all.size)
         all.forEach { assertTrue(it.name, it.name.isNotBlank()) }
     }
 
@@ -275,7 +275,7 @@ class TechKuraTest {
         assertTrue(Updater.httpErrorMessage(404).contains("404"))
         assertTrue(Updater.httpErrorMessage(403).contains("browser"))
         assertTrue(Updater.httpErrorMessage(503).contains("503"))
-        assertTrue(Updater.recentFeatures.first().contains("v1.3.0"))
+        assertTrue(Updater.recentFeatures.first().contains("v1.3.1"))
     }
 
     /** Regression v1.2.0: back closed the app from any screen. */
@@ -446,5 +446,60 @@ class TechKuraTest {
         val brands = LaunchData.chinaRecent.map { it.brand }.toSet()
         assertTrue(brands.containsAll(
             setOf("Xiaomi", "Vivo", "Oppo", "Honor", "Huawei", "Realme")))
+    }
+
+    @Test fun articleCopyText() {
+        val full = ArticleCopy.build("Galaxy S26 leak",
+            listOf("First para.", "  ", "Second para."),
+            "GSMArena", "https://example.com/a")
+        assertEquals("Galaxy S26 leak\n\nFirst para.\n\nSecond para.\n\n" +
+            "Source: GSMArena\nhttps://example.com/a", full)
+        // Summary-only / offline story: no empty gaps.
+        assertEquals("Title\n\nSummary only\n\nhttps://example.com/b",
+            ArticleCopy.build("Title", listOf("Summary only"), "",
+                "https://example.com/b"))
+        assertEquals("Source: The Verge",
+            ArticleCopy.build("", emptyList(), "The Verge", ""))
+        assertEquals("", ArticleCopy.build(" ", listOf(" "), "", ""))
+    }
+
+    @Test fun articleExtractFullBody() {
+        val para = { n: Int ->
+            "<p>" + "Paragraph $n of the full story with real detail about " +
+                "the launch, specs, price and availability in the region. ".repeat(4) + "</p>"
+        }
+        val html = "<html><head><meta property=\"og:image\" " +
+            "content=\"https://img.example.com/hero.jpg\">" +
+            "<script type=\"application/ld+json\">{\"articleBody\":\"" +
+            "Short jsonld summary only.\"}</script></head><body>" +
+            "<nav><p>Menu junk that is long enough to pass old filters here ok</p></nav>" +
+            "<article><div><p>Intro paragraph of the story that is long " +
+            "enough to count as real article text for readers.</p>" +
+            "<h2>Camera and display</h2>" + (1..8).joinToString("") { para(it) } +
+            "<img src=\"https://img.example.com/inline.jpg\">" +
+            "<ul><li>Key point one about the device and its price</li>" +
+            "<li>Key point two about battery life and charging speed</li></ul>" +
+            "<blockquote>A quote from the company about the launch event.</blockquote>" +
+            "<div class=\"related-stories\"><p>Related story junk paragraph " +
+            "that should never appear in the extracted article body text.</p></div>" +
+            "</div></article>" +
+            "<aside><p>Sidebar junk paragraph long enough to pass old filters ok</p></aside>" +
+            "</body></html>"
+        val res = ArticleExtract.extract(html)
+        assertTrue("full chars ${res.charCount}", res.charCount > 2500)
+        assertTrue(res.paragraphs.any { it == "## Camera and display" })
+        assertTrue(res.paragraphs.any { it.startsWith("• Key point one") })
+        assertTrue(res.paragraphs.any { it.startsWith("[img]https://img.example.com/inline.jpg") })
+        assertTrue(res.paragraphs.none { "Related story junk" in it })
+        assertTrue(res.paragraphs.none { "Menu junk" in it || "Sidebar junk" in it })
+        // JSON-LD-only page still yields its articleBody.
+        val ld = ArticleExtract.extract(
+            "<html><head><script type=\"application/ld+json\">" +
+            "{\"@type\":\"NewsArticle\",\"articleBody\":\"" +
+            "First full paragraph from structured data with enough detail.\\n\\n" +
+            "Second full paragraph from structured data with more detail here.\"}" +
+            "</script></head><body><p>tiny</p></body></html>")
+        assertEquals(2, ld.paragraphs.size)
+        assertTrue(ld.paragraphs[0].startsWith("First full paragraph"))
     }
 }
