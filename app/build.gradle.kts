@@ -24,8 +24,8 @@ android {
         targetSdk = 35
         // arm64 phones + x86_64 emulators (LDPlayer): sherpa-onnx voice libs
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
-        versionCode = 10
-        versionName = "1.4.2"
+        versionCode = 11
+        versionName = "1.4.3"
     }
     signingConfigs {
         if (hasReleaseKeystore) {
@@ -69,6 +69,10 @@ dependencies {
     // commons-compress (Apache-2.0) extracts downloaded voice packs.
     implementation(files("libs/sherpa-onnx-1.12.23-classes.jar"))
     implementation(files("libs/commons-compress-1.26.2.jar"))
+    // commons-compress runtime deps — MUST be implementation, not just in libs/
+    // (v1.4.2 shipped the jars in the repo but never linked them -> NoClassDefFoundError)
+    implementation(files("libs/commons-io-2.16.1.jar"))
+    implementation(files("libs/commons-lang3-3.14.0.jar"))
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
 }

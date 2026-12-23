@@ -6,3 +6,5 @@
 -dontwarn org.apache.commons.compress.**
 -keep class org.apache.commons.io.** { *; }
 -keep class org.apache.commons.lang3.** { *; }
+# commons-lang3 references JDK-only MethodHandleProxies (unused on Android)
+-dontwarn java.lang.invoke.MethodHandleProxies
