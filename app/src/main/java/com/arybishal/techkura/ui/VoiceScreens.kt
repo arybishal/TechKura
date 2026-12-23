@@ -19,7 +19,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.arybishal.techkura.data.*
-import kotlinx.coroutines.launch
 
 private fun kindOf(prefs: Prefs): VoiceEngineKind =
     VoiceSelection.parse(prefs.voiceKind)
@@ -28,16 +27,20 @@ private fun kindOf(prefs: Prefs): VoiceEngineKind =
 @Composable
 fun VoicesScreen(state: AppState) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     var chosen by remember { mutableStateOf(kindOf(state.prefs)) }
     var speakerId by remember { mutableIntStateOf(state.prefs.kokoroSpeakerId) }
     var refreshTick by remember { mutableIntStateOf(0) }
-    var downloading by remember { mutableStateOf<VoiceEngineKind?>(null) }
-    var downloadPct by remember { mutableIntStateOf(0) }
+    // Download state lives in VoicePlayer so leaving this screen
+    // does not cancel the pack download.
+    val downloading = VoicePlayer.downloadingKind
+    val downloadPct = VoicePlayer.downloadPct
 
     LaunchedEffect(Unit) {
         VoicePlayer.selectedKind = chosen
         VoicePlayer.initGoogle(context)
+        if (VoicePlayer.lastPackError == null &&
+            state.prefs.voiceLastError.isNotBlank())
+            VoicePlayer.lastPackError = state.prefs.voiceLastError
     }
     DisposableEffect(Unit) { onDispose { VoicePlayer.stop() } }
 
@@ -111,10 +114,8 @@ fun VoicesScreen(state: AppState) {
                 }
                 pack != null && !installed -> {
                     Button(onClick = {
-                        downloading = kind; downloadPct = 0
-                        scope.launch {
-                            val err = VoicePlayer.downloadPack(context, pack) { downloadPct = it }
-                            downloading = null; refreshTick++
+                        VoicePlayer.startDownload(context, pack) { err ->
+                            refreshTick++
                             if (err != null) Toast.makeText(context, err, Toast.LENGTH_LONG).show()
                             else {
                                 // Auto-select the just-downloaded voice.
@@ -210,6 +211,11 @@ fun VoicesScreen(state: AppState) {
         }
         VoicePlayer.message?.let {
             Text(it, color = TK.Red, style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+        }
+        VoicePlayer.lastPackError?.let {
+            Text("Last voice error: $it", color = TK.Red,
+                style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
         }
 
