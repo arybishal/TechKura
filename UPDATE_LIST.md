@@ -64,3 +64,17 @@
   live progress %, specific per-stage error messages, signature read
   fallback (signingCertificateHistory), "Download in browser" fallback.
   See RELEASE_NOTES_v1.1.1.md.
+
+## v1.4.0 (2026-12-23)
+- Listen voices: Google en-IN system TTS (offline voice preferred,
+  install prompt, en-GB/en-US fallback labelled), Kokoro-82M offline
+  (speakers hf_alpha id31 / af_heart id3 / bf_emma id21) and Piper
+  en_GB-alan offline via sherpa-onnx 1.12.23 (arm64-v8a + x86_64 native
+  libs bundled, models NOT bundled). Voice picker with Sample / Use /
+  Download pack with progress / Delete; packs from k2-fsa tts-models
+  (kokoro-multi-lang-v1_0.tar.bz2 349,886,476 B, piper alan 67,220,121 B,
+  HEAD-verified 2026-12-23), extracted in app (commons-compress).
+  Reader Listen bar play/pause/stop, 0.75-1.5x, paragraph highlight,
+  stop on leave. Native failures guarded with Google fallback.
+- Read article button on every news card (NewsRow, hero, Today in AI,
+  rumour headlines); whole card tappable. See RELEASE_NOTES_v1.4.0.md.
