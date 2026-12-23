@@ -235,6 +235,9 @@ class Prefs(context: Context) {
     var kokoroSpeakerId: Int
         get() = sp.getInt("kokoro_speaker", 31)
         set(v) { sp.edit().putInt("kokoro_speaker", v).commit() }
+    var voiceLastError: String
+        get() = sp.getString("voice_last_error", "") ?: ""
+        set(v) { sp.edit().putString("voice_last_error", v).commit() }
     var listenSpeed: Float
         get() = sp.getFloat("listen_speed", 1f)
         set(v) = sp.edit().putFloat("listen_speed", v).apply()

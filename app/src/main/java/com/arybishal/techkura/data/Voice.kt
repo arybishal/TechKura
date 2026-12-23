@@ -165,3 +165,18 @@ object VoiceSelection {
                    abiSupported: Boolean): VoiceEngineKind? =
         if (canSelect(selected, packInstalled, abiSupported)) selected else null
 }
+
+/** Pure pack download/install rules, unit-tested (v1.4.2 crash fix). */
+object VoicePackLogic {
+    fun percent(done: Long, total: Long): Int =
+        if (total <= 0) 0 else (done * 100 / total).toInt().coerceIn(0, 99)
+
+    /** Free bytes needed: remaining download + extracted pack + margin. */
+    fun spaceNeeded(downloadBytes: Long, alreadyDownloaded: Long): Long =
+        (downloadBytes - alreadyDownloaded).coerceAtLeast(0) +
+            downloadBytes * 3 / 2 + 50L * 1024 * 1024
+
+    /** Resume only a partial file smaller than the full archive. */
+    fun resumeFrom(partBytes: Long, downloadBytes: Long): Long =
+        if (partBytes in 1 until downloadBytes) partBytes else 0L
+}

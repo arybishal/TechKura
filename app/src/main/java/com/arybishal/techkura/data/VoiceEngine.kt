@@ -6,12 +6,14 @@ import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
 import android.os.Build
+import android.os.StatFs
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -44,6 +46,11 @@ object VoicePlayer {
     var activeKind by mutableStateOf(VoiceEngineKind.GOOGLE)
     /** Currently selected voice, observable so reader + picker never go stale. */
     var selectedKind by mutableStateOf(VoiceEngineKind.GOOGLE)
+    /** Pack currently downloading/installing (survives leaving Voices). */
+    var downloadingKind by mutableStateOf<VoiceEngineKind?>(null)
+    var downloadPct by mutableIntStateOf(0)
+    /** Last pack download/install error, shown in Voices for diagnosis. */
+    var lastPackError by mutableStateOf<String?>(null)
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var job: Job? = null
@@ -68,6 +75,8 @@ object VoicePlayer {
 
     fun packInstalled(context: Context, pack: VoiceCatalog.Pack): Boolean {
         val dir = packDir(context, pack)
+        // Required files are the truth (verified against the real
+        // tarballs); the marker is a belt-and-braces record.
         return pack.requiredFiles.all { File(dir, it).let { f -> f.exists() && f.length() > 0 } }
     }
 
@@ -78,93 +87,198 @@ object VoicePlayer {
         stop()
         if (sherpaKey?.startsWith(pack.dirName) == true) releaseSherpa()
         packDir(context, pack).deleteRecursively()
+        File(File(context.filesDir, "voices"), pack.dirName + ".tar.bz2.part").delete()
     }
 
-    /** Download + extract a voice pack with progress (0..100, -1 = extracting). */
-    suspend fun downloadPack(
+    private fun freeBytes(dir: File): Long = try {
+        StatFs(dir.absolutePath).availableBytes
+    } catch (_: Throwable) { Long.MAX_VALUE }
+
+    /**
+     * Download + extract a voice pack. Runs on VoicePlayer's own scope
+     * (leaving the Voices screen does not cancel it), streams to a .part
+     * file with HTTP Range resume, extracts streaming (low memory) to a
+     * temp dir, verifies required files, then renames into place.
+     * NEVER crashes the app: every failure incl. Error/OOM is caught,
+     * recorded in lastPackError and reported via onDone(error).
+     * onDone(null) = installed + verified.
+     */
+    fun startDownload(
+        context: Context, pack: VoiceCatalog.Pack, onDone: (String?) -> Unit,
+    ) {
+        if (downloadingKind != null) return
+        downloadingKind = pack.kind; downloadPct = 0; lastPackError = null
+        val appContext = context.applicationContext
+        scope.launch {
+            val err = try {
+                downloadPack(appContext, pack) { pct ->
+                    downloadPct = pct
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                "Voice pack failed: ${t.javaClass.simpleName}: ${t.message ?: ""}".trim()
+            }
+            downloadingKind = null
+            if (err != null) {
+                lastPackError = err
+                runCatching { Prefs(appContext).voiceLastError = err }
+            } else {
+                runCatching { Prefs(appContext).voiceLastError = "" }
+            }
+            withContext(Dispatchers.Main) { onDone(err) }
+        }
+    }
+
+    private suspend fun downloadPack(
         context: Context, pack: VoiceCatalog.Pack, onProgress: (Int) -> Unit,
     ): String? = withContext(Dispatchers.IO) {
         val voicesRoot = File(context.filesDir, "voices").apply { mkdirs() }
-        val tmpFile = File(voicesRoot, pack.dirName + ".tar.bz2.part")
+        val partFile = File(voicesRoot, pack.dirName + ".tar.bz2.part")
         val tmpDir = File(voicesRoot, pack.dirName + ".tmp")
         try {
-            var url = URL(pack.url)
-            var conn: HttpURLConnection
-            var hops = 0
-            while (true) {
-                conn = (url.openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 20000; readTimeout = 60000
-                    setRequestProperty("User-Agent", "TechKura")
-                    instanceFollowRedirects = false
-                }
-                val code = conn.responseCode
-                if (code in 301..308) {
-                    val loc = conn.getHeaderField("Location") ?: break
-                    conn.disconnect(); url = URL(url, loc)
-                    if (++hops > 6) return@withContext "Too many redirects downloading voice pack."
-                } else break
+            if (packInstalled(context, pack)) return@withContext null
+            // Free-space check: download + extracted pack + margin.
+            val already = if (partFile.exists()) partFile.length() else 0L
+            val need = VoicePackLogic.spaceNeeded(pack.downloadBytes, already)
+            if (freeBytes(voicesRoot) < need) {
+                return@withContext "Not enough free space for this voice pack " +
+                    "(needs about ${VoiceCatalog.mb(need)} free). Free some space and retry."
             }
-            if (conn.responseCode != 200) {
-                return@withContext "Download failed (HTTP ${conn.responseCode}). Check internet and retry."
+            if (already > pack.downloadBytes) partFile.delete()
+            if (!partFile.exists() || partFile.length() < pack.downloadBytes) {
+                val err = fetchPack(pack, partFile, onProgress)
+                if (err != null) return@withContext err // .part kept for resume
             }
-            val total = conn.contentLengthLong.takeIf { it > 0 } ?: pack.downloadBytes
-            conn.inputStream.use { input ->
-                tmpFile.outputStream().use { out ->
-                    val buf = ByteArray(64 * 1024); var done = 0L; var lastPct = -1
-                    while (true) {
-                        val n = input.read(buf); if (n < 0) break
-                        out.write(buf, 0, n); done += n
-                        val pct = (done * 100 / total).toInt().coerceIn(0, 99)
-                        if (pct != lastPct) { lastPct = pct; withContext(Dispatchers.Main) { onProgress(pct) } }
-                    }
-                }
+            if (partFile.length() != pack.downloadBytes) {
+                // Corrupt/truncated archive: drop it so retry is clean.
+                val got = partFile.length(); partFile.delete()
+                return@withContext "Download incomplete ($got of ${pack.downloadBytes} bytes). " +
+                    "Check internet and retry."
             }
             withContext(Dispatchers.Main) { onProgress(-1) }
             tmpDir.deleteRecursively(); tmpDir.mkdirs()
-            // Extract tar.bz2, stripping the top-level folder, path-safe.
-            BufferedInputStream(tmpFile.inputStream()).use { raw ->
+            // Streaming extract (low memory), strip top folder, path-safe.
+            BufferedInputStream(partFile.inputStream(), 64 * 1024).use { raw ->
                 TarArchiveInputStream(BZip2CompressorInputStream(raw)).use { tar ->
                     var entry = tar.nextEntry
                     while (entry != null) {
                         val rel = entry.name.substringAfter('/', "")
                         if (rel.isNotBlank() && !rel.contains("..")) {
                             val target = File(tmpDir, rel)
-                            if (entry.isDirectory) target.mkdirs()
-                            else if (entry.isSymbolicLink) {
-                                // espeak-ng-data ships symlinks; materialise
-                                // the target file so checks/generation work.
-                                target.parentFile?.mkdirs()
-                                val linkTarget = File(target.parentFile, entry.linkName)
-                                runCatching {
-                                    if (linkTarget.exists()) linkTarget.copyTo(target, true)
-                                    else android.system.Os.symlink(entry.linkName, target.absolutePath)
+                            when {
+                                entry.isDirectory -> target.mkdirs()
+                                entry.isSymbolicLink -> {
+                                    target.parentFile?.mkdirs()
+                                    val linkTarget = File(target.parentFile, entry.linkName)
+                                    runCatching {
+                                        if (linkTarget.exists()) linkTarget.copyTo(target, true)
+                                        else android.system.Os.symlink(
+                                            entry.linkName, target.absolutePath)
+                                    }
                                 }
-                            } else {
-                                target.parentFile?.mkdirs()
-                                target.outputStream().use { tar.copyTo(it, 64 * 1024) }
+                                else -> {
+                                    target.parentFile?.mkdirs()
+                                    target.outputStream().use { out ->
+                                        val buf = ByteArray(64 * 1024)
+                                        while (true) {
+                                            val n = tar.read(buf)
+                                            if (n < 0) break
+                                            out.write(buf, 0, n)
+                                        }
+                                    }
+                                }
                             }
                         }
                         entry = tar.nextEntry
                     }
                 }
             }
-            val missing = pack.requiredFiles.filter { !File(tmpDir, it).exists() }
-            if (missing.isNotEmpty()) {
-                tmpDir.deleteRecursively()
-                return@withContext "Voice pack incomplete (missing ${missing.first()}). Please retry."
+            val missing = pack.requiredFiles.filter {
+                File(tmpDir, it).let { f -> !f.exists() || f.length() == 0L }
             }
+            if (missing.isNotEmpty()) {
+                tmpDir.deleteRecursively(); partFile.delete()
+                return@withContext "Voice pack incomplete (missing ${missing.first()}). " +
+                    "Please download again."
+            }
+            File(tmpDir, ".installed").writeText(
+                "pack=${pack.dirName}\nbytes=${pack.downloadBytes}\n")
             val dest = packDir(context, pack)
             dest.deleteRecursively()
             if (!tmpDir.renameTo(dest)) {
-                tmpDir.copyRecursively(dest, overwrite = true); tmpDir.deleteRecursively()
+                tmpDir.copyRecursively(dest, overwrite = true)
+                tmpDir.deleteRecursively()
+            }
+            partFile.delete()
+            if (!packInstalled(context, pack)) {
+                return@withContext "Voice pack installed but could not be verified. " +
+                    "Please download again."
             }
             null
-        } catch (e: Exception) {
-            tmpDir.deleteRecursively()
-            "Download failed: ${e.message ?: "network error"}. Check internet and retry."
-        } finally {
-            tmpFile.delete()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            // Includes Error/OOM/NoClassDefFoundError: never close the app.
+            runCatching { tmpDir.deleteRecursively() }
+            if (t is OutOfMemoryError) {
+                "Not enough memory to install this voice pack. " +
+                    "Close other apps and retry."
+            } else {
+                "Voice pack failed: ${t.javaClass.simpleName}" +
+                    (t.message?.let { ": $it" } ?: "") + ". Please retry."
+            }
         }
+    }
+
+    /** Stream the archive to partFile, resuming with Range when possible. */
+    private suspend fun fetchPack(
+        pack: VoiceCatalog.Pack, partFile: File, onProgress: (Int) -> Unit,
+    ): String? {
+        var resumeFrom = if (partFile.exists()) partFile.length() else 0L
+        if (resumeFrom >= pack.downloadBytes) resumeFrom = 0
+        var url = URL(pack.url)
+        var conn: HttpURLConnection
+        var hops = 0
+        while (true) {
+            conn = (url.openConnection() as HttpURLConnection).apply {
+                connectTimeout = 20000; readTimeout = 60000
+                setRequestProperty("User-Agent", "TechKura")
+                if (resumeFrom > 0) setRequestProperty("Range", "bytes=$resumeFrom-")
+                instanceFollowRedirects = false
+            }
+            val code = conn.responseCode
+            if (code in 301..308) {
+                val loc = conn.getHeaderField("Location")
+                    ?: return "Download failed (redirect without location)."
+                conn.disconnect(); url = URL(url, loc)
+                if (++hops > 6) return "Too many redirects downloading voice pack."
+            } else break
+        }
+        val append = when (conn.responseCode) {
+            206 -> resumeFrom > 0
+            200 -> false // server ignored Range: restart cleanly
+            416 -> { partFile.delete(); return "Download restarted — please tap Download again." }
+            else -> return "Download failed (HTTP ${conn.responseCode}). " +
+                "Check internet and retry — progress is kept."
+        }
+        var done = if (append) resumeFrom else 0L
+        conn.inputStream.use { input ->
+            java.io.FileOutputStream(partFile, append).use { out ->
+                val buf = ByteArray(64 * 1024); var lastPct = -1
+                while (true) {
+                    val n = input.read(buf); if (n < 0) break
+                    out.write(buf, 0, n); done += n
+                    val pct = VoicePackLogic.percent(done, pack.downloadBytes)
+                    if (pct != lastPct) {
+                        lastPct = pct
+                        withContext(Dispatchers.Main) { onProgress(pct) }
+                    }
+                }
+                out.flush()
+            }
+        }
+        return null
     }
 
     // ---------- Google TTS ----------
