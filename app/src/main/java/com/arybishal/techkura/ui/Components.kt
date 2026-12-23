@@ -57,7 +57,10 @@ fun NetImage(url: String?, modifier: Modifier = Modifier, contentScale: ContentS
                 bytes?.let { decodeSampled(it) }
             } catch (_: Exception) { null }
         }
-        if (loaded != null) { bitmapCache[url] = loaded; bmp = loaded }
+        if (loaded != null) {
+            if (bitmapCache.size > 120) bitmapCache.clear()
+            bitmapCache[url] = loaded; bmp = loaded
+        }
     }
     val b = bmp
     if (b != null) {

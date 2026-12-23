@@ -179,7 +179,13 @@ fun runPriceChecks(context: Context, force: Boolean = false): List<AlertItem> {
     val offersCache = prefs.storeOffers().toMutableMap()
     for (device in devices) {
         val points = try {
-            PriceWatch.checkOffers(device.phone)
+            // Plain routes + hidden-WebView fallback (amazon.ae
+            // bot-blocks plain HTTP). Blocking here is fine: this
+            // runs off-main and WebView work hops to the main looper.
+            PriceWatch.pointsFrom(kotlinx.coroutines.runBlocking {
+                com.arybishal.techkura.data.WebPriceFetcher
+                    .fetchOffers(context.applicationContext, device.phone)
+            })
         } catch (_: Exception) { emptyList() }
         var current = device.copy(lastCheckedAt = now)
         if (points.isNotEmpty()) {

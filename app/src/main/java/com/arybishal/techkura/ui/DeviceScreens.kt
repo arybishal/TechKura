@@ -36,8 +36,11 @@ import java.util.Locale
 fun phonePriceText(state: AppState, phone: Phone): String {
     if (phone.upcoming) return "Not launched yet"
     val best = state.bestOffer(phone)
-    return if (best != null) "${best.priceText} · ${best.store}"
-    else "Price unavailable"
+    return when {
+        best != null -> "${best.priceText} · ${best.store}"
+        phone.id in state.priceLoadingIds -> "Checking price…"
+        else -> "Price unavailable"
+    }
 }
 
 fun priceCheckedLabel(state: AppState, phone: Phone): String {
@@ -439,7 +442,8 @@ fun MyDevicesScreen(state: AppState) {
                     scope.launch {
                         withContext(Dispatchers.IO) { runPriceChecks(context, force = true) }
                         state.refreshMyDevices(); state.refreshAlerts()
-                        state.storePrices = state.prefs.storeOffers()
+                        state.storePrices.clear()
+                        state.storePrices.putAll(state.prefs.storeOffers())
                         checking = false
                         state.toast = "Prices checked"
                     }
@@ -569,7 +573,8 @@ fun MyDevicesScreen(state: AppState) {
             scope.launch {
                 withContext(Dispatchers.IO) { runPriceChecks(context, force = true) }
                 state.refreshMyDevices(); state.refreshAlerts()
-                        state.storePrices = state.prefs.storeOffers()
+                state.storePrices.clear()
+                state.storePrices.putAll(state.prefs.storeOffers())
             }
         }
     }

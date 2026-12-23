@@ -112,16 +112,27 @@ class AppState(val prefs: Prefs) {
     var myDevices by mutableStateOf(prefs.myDevices())
     val unreadAlerts: Int get() = Alerts.unreadCount(alerts)
 
-    /** Exact noon / Amazon.ae offers by phone id (last known real). */
-    var storePrices by mutableStateOf<Map<String, List<StoreOffer>>>(prefs.storeOffers())
+    /** Exact noon / Amazon.ae offers by phone id (last known real).
+     *  Snapshot map: one phone's price landing recomposes only the
+     *  rows reading that phone, not the whole Phones list (glitch fix). */
+    val storePrices = mutableStateMapOf<String, List<StoreOffer>>().apply {
+        putAll(prefs.storeOffers())
+    }
     var pricesLoading by mutableStateOf(false)
+    /** Phones with a price check in flight (stable "Checking…" label). */
+    val priceLoadingIds = mutableStateListOf<String>()
     private val pricesRequested = mutableSetOf<String>()
 
     fun bestOffer(phone: Phone): StoreOffer? =
         storePrices[phone.id]?.minByOrNull { it.priceAed }
 
-    /** Fetch exact prices for phones with no/stale cache, gently
-     *  rate-limited. Failures keep last known real price or none. */
+    /**
+     * Fetch exact prices for phones with no/stale cache, progressive:
+     * each phone's price appears as soon as it lands, list order and
+     * scroll never wait on the slowest store. Plain routes run a few
+     * at a time; the WebView fallback serializes itself.
+     * Failures keep last known real price or none — never an estimate.
+     */
     suspend fun ensurePrices(phones: List<Phone>, force: Boolean = false) {
         val now = System.currentTimeMillis()
         val todo = phones.filter { phone ->
@@ -133,26 +144,37 @@ class AppState(val prefs: Prefs) {
         if (todo.isEmpty()) return
         todo.forEach { pricesRequested += it.id }
         pricesLoading = true
+        val gate = kotlinx.coroutines.sync.Semaphore(3)
         try {
-            withContext(Dispatchers.IO) {
-                val cache = prefs.storeOffers().toMutableMap()
-                for (phone in todo) {
-                    val offers = try {
-                        StorePrice.fetchOffers(phone)
-                    } catch (_: Exception) { emptyList() }
-                    if (offers.isNotEmpty()) {
-                        cache[phone.id] = offers
-                        prefs.saveStoreOffers(cache)
-                        withContext(Dispatchers.Main) {
-                            storePrices = storePrices + (phone.id to offers)
+            kotlinx.coroutines.coroutineScope {
+                todo.map { phone ->
+                    async {
+                        gate.acquire()
+                        try {
+                            if (phone.id !in priceLoadingIds) {
+                                priceLoadingIds += phone.id
+                            }
+                            val offers = try {
+                                WebPriceFetcher.fetchOffers(prefs.appContext, phone)
+                            } catch (_: Exception) { emptyList() }
+                            if (offers.isNotEmpty()) {
+                                storePrices[phone.id] = offers
+                                withContext(Dispatchers.IO) {
+                                    val cache = prefs.storeOffers().toMutableMap()
+                                    cache[phone.id] = offers
+                                    prefs.saveStoreOffers(cache)
+                                }
+                            }
+                        } finally {
+                            priceLoadingIds.remove(phone.id)
+                            gate.release()
                         }
                     }
-                    kotlinx.coroutines.delay(700)
-                }
+                }.awaitAll()
             }
         } catch (_: Exception) {
         } finally {
-            pricesLoading = false
+            pricesLoading = priceLoadingIds.isNotEmpty()
         }
     }
 
@@ -725,30 +747,15 @@ fun HomeScreen(state: AppState, onRefresh: () -> Unit) {
         item {
             LazyRow(contentPadding = PaddingValues(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                items(PhoneData.enriched.filter { !it.upcoming }.sortedByDescending { it.score }.take(8)) { phone ->
+                items(PhoneData.enriched.filter { !it.upcoming }.sortedByDescending { it.score }.take(8), key = { it.id }) { phone ->
                     PhoneCard(state, phone)
                 }
             }
         }
-        item { SectionHeader("Upcoming Launches") }
-        item {
-            Column(Modifier.background(Color.White)) {
-                PhoneData.enriched.filter { it.upcoming }.forEach { phone ->
-                    Row(Modifier.fillMaxWidth().clickable { state.push(Overlay.PhoneDetail(phone.id)) }
-                        .padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(phone.name, style = MaterialTheme.typography.titleMedium, color = TK.Ink)
-                            Text(phone.expected,
-                                style = MaterialTheme.typography.bodySmall, color = TK.Muted)
-                        }
-                        Text("SOON", style = MaterialTheme.typography.labelSmall, color = TK.Red)
-                    }
-                    Hairline()
-                }
-            }
-        }
+        item { UpcomingLaunchesSection(state) }
+        item { ChinaLaunchesSection(state) }
         item { SectionHeader("Latest News", "See all") { state.goTab(Tab.News) } }
-        items(news.drop(1).take(12)) { item -> NewsRow(state, item) }
+        items(news.drop(1).take(12), key = { it.id }) { item -> NewsRow(state, item) }
         item {
             Text("Live data · last updated ${timeAgo(state.prefs.lastNewsRefresh).ifBlank { "—" }}",
                 style = MaterialTheme.typography.bodySmall, color = TK.Muted,
@@ -809,7 +816,7 @@ fun NewsScreen(state: AppState, onRefresh: () -> Unit) {
             }
         }
         LazyColumn(Modifier.fillMaxSize(), state = state.newsList) {
-            items(filtered) { item -> NewsRow(state, item) }
+            items(filtered, key = { it.id }) { item -> NewsRow(state, item) }
         }
     }
 }
@@ -1006,7 +1013,7 @@ fun AiScreen(state: AppState, onRefresh: () -> Unit) {
                     }
                 }
             }
-            items(filtered) { item -> NewsRow(state, item) }
+            items(filtered, key = { it.id }) { item -> NewsRow(state, item) }
             item {
                 Text("AI sources: ${Sources.ai.joinToString(", ") { it.name }} · " +
                     "latest 30 days only · readable offline",
@@ -1220,7 +1227,7 @@ fun SettingsScreen(state: AppState) {
                 Column(Modifier.weight(1f)) {
                     Text("$offlineTech tech + $offlineAi AI articles saved offline",
                         style = MaterialTheme.typography.titleSmall, color = TK.Ink)
-                    Text("Target 150 + 150 · latest 30 days only · full text + " +
+                    Text("Target 300 + 300 · latest 45 days · full text + " +
                         "${state.offlineImageCount} images saved · " +
                         "using ${"%.1f".format(state.offlineBytes / 1024.0 / 1024.0)} MB",
                         style = MaterialTheme.typography.bodySmall, color = TK.Muted)

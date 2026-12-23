@@ -44,21 +44,40 @@ fun PhonesScreen(state: AppState, deviceSpecMode: Boolean = false) {
     var fetchError by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     // Built-in + web-fetched phones, both cached on-device for offline use.
-    val allPhones = PhoneData.enriched + state.webPhones.values
-    val brands = listOf("All") + allPhones.map { it.brand }.distinct().sorted()
-    var list = allPhones.filter {
-        (brand == "All" || it.brand == brand) &&
-            (query.isBlank() || it.name.contains(query, true) || it.brand.contains(query, true) ||
-                it.chipset.contains(query, true))
+    val allPhones = remember(state.webPhones) {
+        PhoneData.enriched + state.webPhones.values
     }
-    list = when (sort) {
-        "Price ↑" -> list.sortedBy { state.bestOffer(it)?.priceAed ?: Double.MAX_VALUE }
-        "Price ↓" -> list.sortedByDescending { state.bestOffer(it)?.priceAed ?: 0.0 }
-        "Camera" -> list.sortedByDescending { it.cameraScore }
-        "Battery" -> list.sortedByDescending { it.batteryMah }
-        else -> list.sortedByDescending { it.score }
+    val brands = remember(allPhones) {
+        listOf("All") + allPhones.map { it.brand }.distinct().sorted()
     }
-    LaunchedEffect(list.map { it.id }) { state.ensurePrices(list.take(24)) }
+    // Remembered so scrolling / price landings don't rebuild the list
+    // every frame (Phones glitch fix). Price sorts re-run when the
+    // offers of listed phones change.
+    val priceKey = if (sort.startsWith("Price")) {
+        allPhones.joinToString(",") {
+            "${it.id}:${state.storePrices[it.id]?.minOfOrNull { o -> o.priceAed } ?: ""}"
+        }
+    } else ""
+    val list = remember(allPhones, brand, query, sort, priceKey) {
+        val filtered = allPhones.filter {
+            (brand == "All" || it.brand == brand) &&
+                (query.isBlank() || it.name.contains(query, true) ||
+                    it.brand.contains(query, true) ||
+                    it.chipset.contains(query, true))
+        }
+        when (sort) {
+            "Price ↑" -> filtered.sortedBy {
+                state.bestOffer(it)?.priceAed ?: Double.MAX_VALUE }
+            "Price ↓" -> filtered.sortedByDescending {
+                state.bestOffer(it)?.priceAed ?: 0.0 }
+            "Camera" -> filtered.sortedByDescending { it.cameraScore }
+            "Battery" -> filtered.sortedByDescending { it.batteryMah }
+            else -> filtered.sortedByDescending { it.score }
+        }
+    }
+    // Auto-fetch exact prices for the visible top phones, progressive.
+    val topIds = remember(list) { list.take(24).map { it.id } }
+    LaunchedEffect(topIds) { state.ensurePrices(list.take(24)) }
     Column(Modifier.fillMaxSize()) {
         if (deviceSpecMode) ScreenTopBar(state, "Device Specification")
         OutlinedTextField(
@@ -124,7 +143,14 @@ fun PhonesScreen(state: AppState, deviceSpecMode: Boolean = false) {
         }
         LazyColumn(Modifier.fillMaxSize(),
             state = if (deviceSpecMode) state.specsList else state.phonesList) {
-            items(list) { phone -> PhoneRow(state, phone) }
+            if (query.isBlank() && brand == "All") {
+                item(key = "upcoming") { UpcomingLaunchesSection(state) }
+                item(key = "china") { ChinaLaunchesSection(state) }
+                item(key = "all-phones") { SectionHeader("All Phones") }
+            }
+            items(list, key = { it.id }, contentType = { "phone" }) { phone ->
+                PhoneRow(state, phone)
+            }
         }
     }
 }
@@ -156,9 +182,11 @@ fun PhoneRow(state: AppState, phone: Phone) {
             Text("${phone.cameraMain} · ${phone.batteryMah}mAh",
                 style = MaterialTheme.typography.bodySmall, color = TK.Muted, maxLines = 1)
             Spacer(Modifier.height(4.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.height(24.dp)) {
                 Text(phonePriceText(state, phone), color = TK.Red,
-                    fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.titleSmall)
+                    fontWeight = FontWeight.ExtraBold,
+                    style = MaterialTheme.typography.titleSmall, maxLines = 1)
                 Spacer(Modifier.width(10.dp))
                 val inCompare = phone.id in state.compareIds
                 Text(if (inCompare) "✓ Comparing" else "+ Compare",
@@ -268,6 +296,21 @@ fun PhoneDetailScreen(state: AppState, id: String) {
                                 "In My Devices ✓" else "Add to My Devices",
                             color = TK.Navy)
                     }
+                }
+            }
+            if (phone.upcoming) {
+                SectionHeader("Rumored Features — Not Confirmed")
+                Column(Modifier.background(Color.White).padding(16.dp)) {
+                    LaunchData.rumoredFor(phone).forEach { line ->
+                        Text("•  ${line.removePrefix("Rumored: ")}",
+                            color = TK.Ink,
+                            style = MaterialTheme.typography.bodyMedium)
+                        Spacer(Modifier.height(4.dp))
+                    }
+                    Text("Expected: ${phone.expected} · curated " +
+                        "${LaunchData.CURATED_DATE} from GSMArena upcoming / " +
+                        "leak reports. Specs below are expected, not final.",
+                        style = MaterialTheme.typography.bodySmall, color = TK.Muted)
                 }
             }
             SectionHeader("Pros & Cons")
@@ -386,7 +429,7 @@ fun DealsScreen(state: AppState) {
                     color = TK.Muted, modifier = Modifier.padding(16.dp))
             }
         }
-        items(priced) { (phone, offer) ->
+        items(priced, key = { it.first.id }) { (phone, offer) ->
             Row(Modifier.fillMaxWidth().background(Color.White)
                 .clickable { state.push(Overlay.PhoneDetail(phone.id)) }
                 .padding(horizontal = 16.dp, vertical = 14.dp),
@@ -554,7 +597,7 @@ fun FinderScreen(state: AppState) {
                     "this budget yet. Increase the budget or wait for the price check.",
                     color = TK.Muted, modifier = Modifier.padding(20.dp))
             }
-            items(results) { phone -> PhoneRow(state, phone) }
+            items(results, key = { it.id }) { phone -> PhoneRow(state, phone) }
         }
     }
 }
@@ -598,13 +641,13 @@ fun SavedScreen(state: AppState) {
             Text("No phones watched yet. Tap ☆ Watch on any phone to track its price here.",
                 color = TK.Muted, modifier = Modifier.padding(horizontal = 16.dp))
         }
-        items(watched) { phone -> PhoneRow(state, phone) }
+        items(watched, key = { it.id }) { phone -> PhoneRow(state, phone) }
         item { SectionHeader("Saved Articles") }
         if (savedNews.isEmpty()) item {
             Text("No saved articles yet. Tap the bookmark icon inside any article.",
                 color = TK.Muted, modifier = Modifier.padding(horizontal = 16.dp))
         }
-        items(savedNews) { item -> NewsRow(state, item) }
+        items(savedNews, key = { it.id }) { item -> NewsRow(state, item) }
         item { Spacer(Modifier.height(30.dp)) }
     }
 }
