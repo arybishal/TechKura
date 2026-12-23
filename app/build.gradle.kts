@@ -22,8 +22,10 @@ android {
         applicationId = appId
         minSdk = 26
         targetSdk = 35
-        versionCode = 7
-        versionName = "1.3.1"
+        // arm64 phones + x86_64 emulators (LDPlayer): sherpa-onnx voice libs
+        ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
+        versionCode = 8
+        versionName = "1.4.0"
     }
     signingConfigs {
         if (hasReleaseKeystore) {
@@ -48,7 +50,10 @@ android {
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true; buildConfig = true }
-    packaging { resources.excludes += "/META-INF/{AL2.0,LGPL2.1}" }
+    packaging {
+        resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
+        jniLibs { useLegacyPackaging = true }
+    }
 }
 dependencies {
     val composeBom = platform("androidx.compose:compose-bom:2024.12.01")
@@ -59,6 +64,11 @@ dependencies {
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
+    // sherpa-onnx 1.12.23 classes (Apache-2.0) + native libs in jniLibs
+    // (arm64-v8a + x86_64 only, extracted from the official AAR);
+    // commons-compress (Apache-2.0) extracts downloaded voice packs.
+    implementation(files("libs/sherpa-onnx-1.12.23-classes.jar"))
+    implementation(files("libs/commons-compress-1.26.2.jar"))
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
 }
