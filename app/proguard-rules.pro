@@ -4,3 +4,5 @@
 -keep class org.apache.commons.compress.archivers.tar.** { *; }
 -keep class org.apache.commons.compress.compressors.bzip2.** { *; }
 -dontwarn org.apache.commons.compress.**
+-keep class org.apache.commons.io.** { *; }
+-keep class org.apache.commons.lang3.** { *; }
