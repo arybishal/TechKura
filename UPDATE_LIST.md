@@ -18,6 +18,15 @@
   alerts, ~6h alarm + on-open check), notifications inbox + system
   notifications, Settings toggles. See RELEASE_NOTES_v1.1.0.md.
 
+## v1.2.0 (2026-12-23)
+- Back-button fix (stack: pop one step, tabs -> Home, double-back exit,
+  scroll kept), light masthead redesign + search, fully offline news/AI
+  (150+150 full text + images), latest-news notifications every 2h/3h
+  (max 5, dedupe, quiet hours), exact noon.com/Amazon.ae prices only
+  (estimates removed; unavailable shown honestly with store links),
+  My Devices per-store tracking + drop/rise alerts.
+  See RELEASE_NOTES_v1.2.0.md.
+
 ## Next / open
 - [x] Update hosting: GitHub Releases (arybishal/TechKura), updater wired to latest-release API
 - [ ] Live store-price refresh per country (currently converted estimates)

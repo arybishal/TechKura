@@ -3,37 +3,47 @@
 Tech news, gadget reviews, mobile specs, comparison and country-wise prices.
 Package `com.arybishal.techkura`. Download the latest APK from
 [GitHub Releases](https://github.com/arybishal/TechKura/releases).
-Design lock: Prototype A Light Editorial (white/grey, deep navy masthead, red accent).
+Design lock: Prototype A Light Editorial (white/grey, light masthead since v1.2.0, red accent).
 Logo lock: Red 3 (red, white K in smartphone outline + spark).
 
-## Features (v1.1.1)
+## Features (v1.2.0)
+- Back button goes one step back everywhere (detail/reader/settings/inbox
+  pop, tabs return Home, double-back on Home exits); scroll position kept.
+- Light editorial masthead: logo, search (news + phones, offline), bell
+  with unread badge, country pill, date + offline story count.
 - AI section: Today in AI digest + Model Launches / Research / Tools & Apps /
   Company / Policy & Safety, from OpenAI, Google AI, DeepMind, Hugging Face,
   MIT Technology Review, The Decoder, Ars Technica AI, TechCrunch AI feeds.
-- Offline reading: 150 tech + 150 AI articles with full text cached
-  (latest 30 days only, text-only size-capped cache, clear in Settings).
+- Fully offline reading: 150 tech + 150 AI articles with full text AND
+  images cached (latest 30 days only, size-capped, clear in Settings).
+- Latest-news notifications: check every 2h/3h/off (Settings), up to 5
+  newest important tech + AI stories, de-duplicated, quiet 23:00-07:00
+  (inbox only), tap opens the article. AlarmManager + boot reschedule.
+- Exact phone prices ONLY from noon.com (UAE) and Amazon.ae: store, exact
+  AED price, product link, last-checked time, model+storage matched.
+  Unavailable/blocked shows "Price unavailable — check noon / Amazon.ae"
+  with store links. No estimated/converted prices anywhere.
+- My Devices: noon + Amazon.ae price tracking, per-store history, alerts
+  on drop/notable rise (AED 20+ or 1%+), ~6h background check + on open.
 - Device Specification: full 15-section spec sheets; built-in + web-fetched
   phones cached offline. Compare any phone via search or live web fetch,
   differences-only toggle, winner marks, saved comparisons offline.
-- My Devices price watch (history, 1%+ drop/rise alerts, ~6h background
-  check + on open) and a notifications inbox (bell badge).
 - Tabs: Home | AI | News | Phones | Compare | More.
 - Live tech & AI news (GSMArena, Android Authority, Gadgets 360, The Verge,
-  TechCrunch, 9to5Google RSS/Atom), cached for offline, full article reader in-app
-  with hero image, source badge, share/save, original link.
-- 24 phones (incl. 4 upcoming): full specs, scores, pros/cons, store prices,
-  cross-country prices, price-history estimate, price watchlist.
-- Side-by-side compare + camera comparison with winner marks.
-- Country-wise estimated prices + stores: Nepal, UAE, India, Qatar,
-  Saudi Arabia, Malaysia. Onboarding country choose + Settings change.
-- Deals, EMI calculator, Nepal customs estimate, currency converter.
-- AI Phone Finder (budget + priority smart filter over the phone database).
-- Settings: country, Update (version, check, auto-check toggle), Recent features.
+  TechCrunch, 9to5Google RSS/Atom), full article reader in-app.
+- Deals page = exact noon/Amazon.ae prices; EMI, Nepal customs and
+  currency calculators (user-entered amounts).
+- AI Phone Finder: budget in AED over exact store prices + priority.
+- Settings: country, notifications (news frequency + per-type toggles),
+  offline data, Update (version, check, auto-check), Recent features.
 - Auto update check on open with Recent-features popup, via GitHub Releases.
 
 ## Data honesty
-News = live. Phone specs/scores = built-in database. Country prices =
-converted estimates with store names + last-updated label; confirm at store.
+News = live, cached offline with source credit. Phone specs/scores =
+built-in database. Phone prices = exact noon.com / Amazon.ae listings
+only, or honestly unavailable — never estimated. Note: both stores may
+block automated checks from some networks; the app then keeps the last
+known real price with its check time and offers store search links.
 
 ## Build
 JDK 17 + Android SDK 35 + Gradle 8.9, offline cache:
