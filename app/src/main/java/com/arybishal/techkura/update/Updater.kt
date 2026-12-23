@@ -26,12 +26,12 @@ object Updater {
     const val MANIFEST_URL = "https://api.github.com/repos/arybishal/TechKura/releases/latest"
 
     val recentFeatures = listOf(
-        "Full articles fixed: original page fetched, complete text/headings/images, never just the description (v1.3.1)",         "Refresh price button force-checks noon + Amazon.ae online when price unavailable",         "Copy any news: long-press to select headline/body text, Copy button in reader (v1.3.1)",         "Spec values and Today in AI text are selectable/copyable too",         "Exact prices fixed: noon catalog API + in-app browser fetch for Amazon.ae (v1.3.0)",
-        "Upcoming Launches: 14 devices with rumored features and expected dates",
-        "Recently Launched in China: Xiaomi, Vivo, Oppo, Honor, Huawei, Realme + CNY prices",
-        "Offline raised: 300 tech + 300 AI stories with full text and images",
-        "Phones list glitch fixed: smooth scroll, no price flicker",
-        "Fixed back button: one step back everywhere, double-back to exit",
+        "Listen to news: 3 voices to sample and pick — Google Indian English, Kokoro offline, Piper offline (v1.4.0)",         "Reader Listen button: play/pause/stop, speed 0.75x-1.5x, paragraph highlight, works offline",         "Copy any news: long-press to select headline/body text, Copy button in reader (v1.3.1)",         "Spec values and Today in AI text are selectable/copyable too",         "Exact prices fixed: noon catalog API + in-app browser fetch for Amazon.ae (v1.3.0)",
+        "Voice packs download in app (Kokoro ~334 MB, Piper ~64 MB) with progress and delete; then fully offline",
+        "Read article button on every news card (Home, News, AI, search, rumours)",
+        "Full articles fixed: original page fetched, complete text/headings/images (v1.3.1)",
+        "Refresh price button force-checks noon + Amazon.ae online when price unavailable", "Copy any news: long-press to select headline/body text, Copy button in reader", "Exact prices only from noon.com and Amazon.ae, auto-fetched for the phones list",
+        "Upcoming Launches 14 devices + Recently Launched in China 13 devices", "Offline raised: 300 tech + 300 AI stories with full text and images",
         
         
         
