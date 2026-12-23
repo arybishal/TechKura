@@ -276,7 +276,7 @@ class TechKuraTest {
         assertTrue(Updater.httpErrorMessage(404).contains("404"))
         assertTrue(Updater.httpErrorMessage(403).contains("browser"))
         assertTrue(Updater.httpErrorMessage(503).contains("503"))
-        assertTrue(Updater.recentFeatures.first().contains("v1.4.0"))
+        assertTrue(Updater.recentFeatures.first().contains("v1.4.1"))
     }
 
     /** Regression v1.2.0: back closed the app from any screen. */
@@ -525,6 +525,34 @@ class TechKuraTest {
         assertTrue(long.size > 3)
         assertTrue(long.all { it.text.length <= 280 && it.paragraphIndex == 0 })
         assertTrue(SpeechText.chunk(emptyList()).isEmpty())
+    }
+
+    @Test fun voiceSelectionLogic() {
+        // Persisted value round-trips; junk/missing falls back to Google.
+        assertEquals(VoiceEngineKind.KOKORO, VoiceSelection.parse("KOKORO"))
+        assertEquals(VoiceEngineKind.PIPER, VoiceSelection.parse("PIPER"))
+        assertEquals(VoiceEngineKind.GOOGLE, VoiceSelection.parse(null))
+        assertEquals(VoiceEngineKind.GOOGLE, VoiceSelection.parse("bogus"))
+        // Downloaded pack is selectable; not-yet-downloaded is not.
+        assertTrue(VoiceSelection.canSelect(VoiceEngineKind.KOKORO, true, true))
+        assertFalse(VoiceSelection.canSelect(VoiceEngineKind.KOKORO, false, true))
+        assertTrue(VoiceSelection.canSelect(VoiceEngineKind.GOOGLE, false, false))
+        // Download auto-selects; deleting selected falls back explicitly.
+        assertEquals(VoiceEngineKind.PIPER, VoiceSelection.afterDownload(VoiceEngineKind.PIPER))
+        assertEquals(VoiceEngineKind.GOOGLE,
+            VoiceSelection.afterDelete(VoiceEngineKind.KOKORO, VoiceEngineKind.KOKORO))
+        assertEquals(VoiceEngineKind.KOKORO,
+            VoiceSelection.afterDelete(VoiceEngineKind.PIPER, VoiceEngineKind.KOKORO))
+        // Listen uses selected voice, never silently the default.
+        assertEquals(VoiceEngineKind.KOKORO,
+            VoiceSelection.listenKind(VoiceEngineKind.KOKORO, true, true))
+        assertEquals(null, VoiceSelection.listenKind(VoiceEngineKind.KOKORO, false, true))
+        assertEquals(VoiceEngineKind.GOOGLE,
+            VoiceSelection.listenKind(VoiceEngineKind.GOOGLE, false, false))
+        // Pack completeness includes espeak data + lexicons (generate needs them).
+        assertTrue(VoiceCatalog.kokoroPack.requiredFiles.contains("espeak-ng-data/phondata"))
+        assertTrue(VoiceCatalog.kokoroPack.requiredFiles.contains("lexicon-us-en.txt"))
+        assertTrue(VoiceCatalog.piperPack.requiredFiles.contains("espeak-ng-data/phondata"))
     }
 
     @Test fun voiceStateLogic() {
