@@ -6,7 +6,7 @@ Package `com.arybishal.techkura`. Download the latest APK from
 Design lock: Prototype A Light Editorial (white/grey, light masthead since v1.2.0, red accent).
 Logo lock: Red 3 (red, white K in smartphone outline + spark).
 
-## Features (v1.4.0)
+## Features (v1.4.1)
 - Back button goes one step back everywhere (detail/reader/settings/inbox
   pop, tabs return Home, double-back on Home exits); scroll position kept.
 - Light editorial masthead: logo, search (news + phones, offline), bell
@@ -55,8 +55,10 @@ Logo lock: Red 3 (red, white K in smartphone outline + spark).
   Kokoro-82M offline (hf_alpha/af_heart/bf_emma) and Piper en_GB-alan
   offline via sherpa-onnx; voice packs download in app with progress
   (Kokoro ~334 MB, Piper ~64 MB) and delete option, models not bundled.
-  Reader Listen bar: play/pause/stop, 0.75-1.5x speed, paragraph
-  highlight, offline articles supported. arm64 + x86_64 (LDPlayer).
+  Reader Listen bar: full-width one-line button, play/pause/stop,
+  0.75-1.5x speed, paragraph highlight, offline articles supported.
+  Tap card / Use this voice selects (download auto-selects, persisted).
+  arm64 + x86_64 (LDPlayer).
 - Read article button on every news card; whole card tappable.
 - Settings: country, listen voices, notifications (news frequency + per-type toggles),
   offline data, Update (version, check, auto-check), Recent features.

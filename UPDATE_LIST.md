@@ -78,3 +78,18 @@
   stop on leave. Native failures guarded with Google fallback.
 - Read article button on every news card (NewsRow, hero, Today in AI,
   rumour headlines); whole card tappable. See RELEASE_NOTES_v1.4.0.md.
+
+## v1.4.1 (2026-12-24)
+- Voice-select bug fix: v1.4.0 voice-card action Row (Sample + Use +
+  Delete) overflowed narrow screens so Use this voice was squeezed/
+  unreachable and the default stayed selected; Listen button shared its
+  Row with a weighted Spacer + Voices so its label wrapped and clipped
+  at 52dp (user screenshot). Now: card tap selects, full-width Use
+  button, SELECTED badge + green border, download auto-selects, Kokoro
+  speaker tap selects Kokoro, selection persisted with commit() and
+  held in observable VoicePlayer.selectedKind (reader never stale),
+  Listen full-width one-line with Voices·<selected> below. Pack check
+  now requires espeak-ng-data/phondata (+ Kokoro lexicons), tar symlink
+  entries materialised, empty generated audio = on-screen error, no
+  silent fallback to default. Tests +voiceSelectionLogic.
+  See RELEASE_NOTES_v1.4.1.md.
