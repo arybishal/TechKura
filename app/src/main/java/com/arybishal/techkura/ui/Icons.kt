@@ -94,5 +94,9 @@ object Icons {
     val Bell = icon("bell") { line("M6 16 V11 L8 6.5 L12 5 L16 6.5 L18 11 V16 L19 19 H5 Z M10 21 H14") }
     val Calc = icon("calc") { line("M6 3.5 H18 V20.5 H6 Z M9 7.5 H15 M9 12 H9.1 M12 12 H12.1 M15 12 H15.1 M9 15.5 H9.1 M12 15.5 H12.1 M15 15.5 H15.1") }
     val Copy = icon("copy") { line("M9 9 H20 V20 H9 Z M5 15 H4 V4 H15 V5") }
+    val Play = icon("play") { line("M7 4.5 L19 12 L7 19.5 Z") }
+    val Pause = icon("pause") { line("M7.5 4.5 V19.5 M16.5 4.5 V19.5") }
+    val Stop = icon("stop") { line("M6 6 H18 V18 H6 Z") }
+    val Speaker = icon("speaker") { line("M4 9.5 H8 L14 5 V19 L8 14.5 H4 Z M16.5 9.5 L20 12 L16.5 14.5") }
     val Spark = icon("spark") { line("M12 3 L13.8 9.5 L20.5 12 L13.8 14.5 L12 21 L10.2 14.5 L3.5 12 L10.2 9.5 Z") }
 }

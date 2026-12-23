@@ -88,7 +88,7 @@ fun UpcomingLaunchesSection(state: AppState) {
                             style = MaterialTheme.typography.bodySmall,
                             color = TK.Muted)
                     }
-                    Text("›", color = TK.Muted)
+                    Text("Read article ›", color = TK.Red, style = MaterialTheme.typography.labelMedium)
                 }
                 Hairline()
             }

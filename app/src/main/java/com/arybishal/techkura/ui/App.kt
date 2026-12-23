@@ -60,6 +60,7 @@ sealed interface Overlay {
     data object Notifications : Overlay
     data object DeviceSpecs : Overlay
     data object Search : Overlay
+    data object Voices : Overlay
     data class SavedComparisonView(val comparison: SavedComparison) : Overlay
 }
 
@@ -382,6 +383,7 @@ fun TechKuraApp(open: String = "", articleId: String = "") {
                             Overlay.Notifications -> NotificationsScreen(state)
                             Overlay.DeviceSpecs -> PhonesScreen(state, deviceSpecMode = true)
                             Overlay.Search -> SearchScreen(state)
+                            Overlay.Voices -> VoicesScreen(state)
                             is Overlay.SavedComparisonView ->
                                 SavedComparisonScreen(state, ov.comparison)
                             null -> when (state.tab) {
@@ -661,6 +663,13 @@ fun NewsRow(state: AppState, item: NewsItem, showThumb: Boolean = true) {
                         color = TK.Green)
                 }
             }
+            Spacer(Modifier.height(8.dp))
+            Box(Modifier.clip(RoundedCornerShape(16.dp)).background(TK.Navy)
+                .clickable { state.push(Overlay.Article(item)) }
+                .padding(horizontal = 14.dp, vertical = 7.dp)) {
+                Text("Read article \u203a", color = Color.White,
+                    style = MaterialTheme.typography.labelMedium)
+            }
         }
         if (showThumb && item.imageUrl != null) {
             Spacer(Modifier.width(12.dp))
@@ -712,7 +721,16 @@ fun HomeScreen(state: AppState, onRefresh: () -> Unit) {
                             EllipsisText(hero.summary, MaterialTheme.typography.bodyMedium, 3, TK.Muted)
                         }
                         Spacer(Modifier.height(8.dp))
-                        Text(timeAgo(hero.publishedAt), style = MaterialTheme.typography.bodySmall, color = TK.Muted)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(timeAgo(hero.publishedAt), style = MaterialTheme.typography.bodySmall, color = TK.Muted)
+                            Spacer(Modifier.width(12.dp))
+                            Box(Modifier.clip(RoundedCornerShape(16.dp)).background(TK.Red)
+                                .clickable { state.push(Overlay.Article(hero)) }
+                                .padding(horizontal = 14.dp, vertical = 7.dp)) {
+                                Text("Read article \u203a", color = Color.White,
+                                    style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
                     }
                 }
                 Hairline()
@@ -745,7 +763,14 @@ fun HomeScreen(state: AppState, onRefresh: () -> Unit) {
                         style = MaterialTheme.typography.labelSmall, color = TK.Red)
                     Spacer(Modifier.height(6.dp))
                     EllipsisText(topAi.title, MaterialTheme.typography.titleMedium, 2)
-                    Spacer(Modifier.height(4.dp))
+                    Spacer(Modifier.height(8.dp))
+                    Box(Modifier.clip(RoundedCornerShape(16.dp)).background(TK.Navy)
+                        .clickable { state.push(Overlay.Article(topAi)) }
+                        .padding(horizontal = 14.dp, vertical = 7.dp)) {
+                        Text("Read article \u203a", color = Color.White,
+                            style = MaterialTheme.typography.labelMedium)
+                    }
+                    Spacer(Modifier.height(8.dp))
                     Text("Model launches, research, tools — A-to-Z AI updates ›",
                         style = MaterialTheme.typography.bodySmall, color = TK.Muted)
                 }
@@ -901,6 +926,8 @@ fun ArticleScreen(state: AppState, item: NewsItem) {
             }) { Icon(Icons.Share, "Share", tint = TK.Muted) }
         }
         Hairline()
+        ListenBar(state, item.title, paragraphs)
+        Hairline()
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
             NetImage(heroImage, Modifier.fillMaxWidth().height(230.dp))
             SelectionContainer {
@@ -932,7 +959,7 @@ fun ArticleScreen(state: AppState, item: NewsItem) {
                         style = MaterialTheme.typography.labelSmall, color = TK.Red)
                     Spacer(Modifier.height(8.dp))
                 }
-                paragraphs.forEach { para ->
+                paragraphs.forEachIndexed { paraIndex, para ->
                     when {
                         para.startsWith("[img]") -> {
                             NetImage(para.removePrefix("[img]"),
@@ -947,8 +974,16 @@ fun ArticleScreen(state: AppState, item: NewsItem) {
                             Spacer(Modifier.height(10.dp))
                         }
                         else -> {
+                            val speaking = VoicePlayer.currentParagraph == paraIndex &&
+                                (VoicePlayer.state == VoicePlayState.PLAYING ||
+                                    VoicePlayer.state == VoicePlayState.PAUSED)
                             Text(para, style = MaterialTheme.typography.bodyLarge,
-                                color = TK.Ink)
+                                color = TK.Ink,
+                                modifier = if (speaking) Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(Color(0xFFFFF3CD))
+                                    .padding(horizontal = 6.dp, vertical = 3.dp)
+                                else Modifier)
                             Spacer(Modifier.height(14.dp))
                         }
                     }
@@ -1108,6 +1143,8 @@ fun MoreScreen(state: AppState) {
         menuRow("AI Phone Finder", "Budget + priority bata best phone", Icons.Spark) {
             state.push(Overlay.Finder)
         },
+        menuRow("Listen Voices", "Sample Google Indian, Kokoro, Piper \u2014 pick your voice",
+            Icons.Speaker) { state.push(Overlay.Voices) },
         menuRow("Settings", "Country, updates, offline data, recent features",
             Icons.Settings) { state.push(Overlay.Settings) },
     )
@@ -1167,6 +1204,20 @@ fun SettingsScreen(state: AppState) {
                 }
                 Hairline()
             }
+        }
+        SectionHeader("Listen Voices")
+        Column(Modifier.background(Color.White)) {
+            Row(Modifier.fillMaxWidth().clickable { state.push(Overlay.Voices) }
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("News reading voice", style = MaterialTheme.typography.titleMedium, color = TK.Ink)
+                    Text("Google Indian English, Kokoro offline, Piper offline \u2014 sample and pick",
+                        style = MaterialTheme.typography.bodySmall, color = TK.Muted)
+                }
+                Text("\u203a", color = TK.Muted, style = MaterialTheme.typography.titleLarge)
+            }
+            Hairline()
         }
         SectionHeader("Update")
         Column(Modifier.background(Color.White).padding(16.dp)) {
