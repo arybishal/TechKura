@@ -26,18 +26,18 @@ object Updater {
     const val MANIFEST_URL = "https://api.github.com/repos/arybishal/TechKura/releases/latest"
 
     val recentFeatures = listOf(
-        "Exact prices fixed: noon catalog API + in-app browser fetch for Amazon.ae (v1.3.0)",
+        "Full articles fixed: original page fetched, complete text/headings/images, never just the description (v1.3.1)",         "Refresh price button force-checks noon + Amazon.ae online when price unavailable",         "Copy any news: long-press to select headline/body text, Copy button in reader (v1.3.1)",         "Spec values and Today in AI text are selectable/copyable too",         "Exact prices fixed: noon catalog API + in-app browser fetch for Amazon.ae (v1.3.0)",
         "Upcoming Launches: 14 devices with rumored features and expected dates",
         "Recently Launched in China: Xiaomi, Vivo, Oppo, Honor, Huawei, Realme + CNY prices",
         "Offline raised: 300 tech + 300 AI stories with full text and images",
         "Phones list glitch fixed: smooth scroll, no price flicker",
         "Fixed back button: one step back everywhere, double-back to exit",
-        "Latest-news alerts every 2 or 3 hours: up to 5 stories, quiet at night",
-        "My Devices: noon + Amazon.ae price tracking with drop/rise alerts",
-        "AI section: Today in AI, model launches, research, tools, policy",
         
         
-        "Compare any phone: search or fetch live from web, save offline",
+        
+        
+        
+        
     )
 
     suspend fun check(): UpdateInfo? = withContext(Dispatchers.IO) {
