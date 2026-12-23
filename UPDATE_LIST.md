@@ -93,3 +93,4 @@
   entries materialised, empty generated audio = on-screen error, no
   silent fallback to default. Tests +voiceSelectionLogic.
   See RELEASE_NOTES_v1.4.1.md.
+- v1.4.2: voice pack download crash fix (missing commons-io/commons-lang3 extractor deps bundled), Range resume, crash-guarded install, last-error display in Voices.

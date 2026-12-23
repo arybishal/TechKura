@@ -102,3 +102,4 @@ In-app updater checks GitHub Releases of `arybishal/TechKura`
 Recent features from the release-note bullet lines and downloads the
 `TechKura.apk` release asset. Downloaded APK is verified before install:
 same package + same signing certificate, else refused.
+- v1.4.2: voice pack download crash fix (missing commons-io/commons-lang3 extractor deps bundled), Range resume, crash-guarded install, last-error display in Voices.
