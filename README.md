@@ -6,7 +6,7 @@ Package `com.arybishal.techkura`. Download the latest APK from
 Design lock: Prototype A Light Editorial (white/grey, light masthead since v1.2.0, red accent).
 Logo lock: Red 3 (red, white K in smartphone outline + spark).
 
-## Features (v1.3.0)
+## Features (v1.3.1)
 - Back button goes one step back everywhere (detail/reader/settings/inbox
   pop, tabs return Home, double-back on Home exits); scroll position kept.
 - Light editorial masthead: logo, search (news + phones, offline), bell
@@ -36,6 +36,15 @@ Logo lock: Red 3 (red, white K in smartphone outline + spark).
   phones cached offline. Compare any phone via search or live web fetch,
   differences-only toggle, winner marks, saved comparisons offline.
 - Tabs: Home | AI | News | Phones | Compare | More.
+- Full articles: original page fetched + readability extraction
+  (JSON-LD articleBody / densest article region, headings/lists/quotes/
+  inline images); short text labelled Summary with retry, never passed
+  off as full; offline bodies re-fetch until full (30k chars/article).
+- Refresh price button (detail/list/My Devices) force-checks noon +
+  Amazon.ae online bypassing the 6h cache when price is unavailable.
+- Copy any news: reader headline/body long-press selectable (tech + AI,
+  online + offline), Copy button copies headline + body + source link;
+  Today in AI digest and spec values selectable too.
 - Live tech & AI news (GSMArena, Android Authority, Gadgets 360, The Verge,
   TechCrunch, 9to5Google RSS/Atom), full article reader in-app.
 - Deals page = exact noon/Amazon.ae prices; EMI, Nepal customs and

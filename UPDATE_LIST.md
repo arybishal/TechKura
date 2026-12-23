@@ -41,6 +41,16 @@
   remembered list, per-phone checking label, fixed-height price row.
   See RELEASE_NOTES_v1.3.0.md.
 
+## v1.3.1 (2026-12-23)
+- Full-article extraction fix (original page, JSON-LD/densest region,
+  headings/lists/quotes/images, summary labelled + retry, caps raised,
+  short offline bodies re-fetched) + Refresh price force-check button
+  (detail/list/My Devices, bypasses 6h cache, all routes incl WebView).
+- News text selectable/copyable everywhere: SelectionContainer in article
+  reader (headline + body, tech + AI, online + offline), Copy button
+  (headline + body + source link, toast), Today in AI digest and spec
+  values selectable. See RELEASE_NOTES_v1.3.1.md.
+
 ## Next / open
 - [x] Update hosting: GitHub Releases (arybishal/TechKura), updater wired to latest-release API
 - [ ] Live store-price refresh per country (currently converted estimates)
