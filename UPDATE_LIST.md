@@ -94,3 +94,10 @@
   silent fallback to default. Tests +voiceSelectionLogic.
   See RELEASE_NOTES_v1.4.1.md.
 - v1.4.2: voice pack download crash fix (missing commons-io/commons-lang3 extractor deps bundled), Range resume, crash-guarded install, last-error display in Voices.
+
+## v1.4.3 (2026-12-24)
+- Voice pack NoClassDefFoundError truly fixed: v1.4.2 placed commons-io/
+  commons-lang3 jars in app/libs but build.gradle.kts never declared them
+  as implementation, so they were absent from the APK dex (user screenshot
+  'Voice pack failed: NoClassDefFoundError'). Now linked; dex verified to
+  contain the classes. See RELEASE_NOTES_v1.4.3.md.
