@@ -6,7 +6,7 @@ Package `com.arybishal.techkura`. Download the latest APK from
 Design lock: Prototype A Light Editorial (white/grey, light masthead since v1.2.0, red accent).
 Logo lock: Red 3 (red, white K in smartphone outline + spark).
 
-## Features (v1.2.0)
+## Features (v1.3.0)
 - Back button goes one step back everywhere (detail/reader/settings/inbox
   pop, tabs return Home, double-back on Home exits); scroll position kept.
 - Light editorial masthead: logo, search (news + phones, offline), bell
@@ -14,15 +14,22 @@ Logo lock: Red 3 (red, white K in smartphone outline + spark).
 - AI section: Today in AI digest + Model Launches / Research / Tools & Apps /
   Company / Policy & Safety, from OpenAI, Google AI, DeepMind, Hugging Face,
   MIT Technology Review, The Decoder, Ars Technica AI, TechCrunch AI feeds.
-- Fully offline reading: 150 tech + 150 AI articles with full text AND
-  images cached (latest 30 days only, size-capped, clear in Settings).
+- Fully offline reading: 300 tech + 300 AI articles with full text AND
+  images cached (latest 45 days, size-capped, clear in Settings).
 - Latest-news notifications: check every 2h/3h/off (Settings), up to 5
   newest important tech + AI stories, de-duplicated, quiet 23:00-07:00
   (inbox only), tap opens the article. AlarmManager + boot reschedule.
 - Exact phone prices ONLY from noon.com (UAE) and Amazon.ae: store, exact
   AED price, product link, last-checked time, model+storage matched.
-  Unavailable/blocked shows "Price unavailable — check noon / Amazon.ae"
-  with store links. No estimated/converted prices anywhere.
+  Routes: noon public catalog JSON API first, then noon/Amazon HTML,
+  then a hidden in-app WebView fetch (real browser UA/cookies/JS,
+  serialized) for stores still missing — amazon.ae bot-blocks plain
+  HTTP. "Price unavailable" only after every route fails, with store
+  links. No estimated/converted prices anywhere.
+- Upcoming Launches (14 devices, rumored features labelled, expected
+  windows, live rumour headlines) and Recently Launched in China
+  (Xiaomi/Redmi/Vivo/iQOO/Oppo/OnePlus/Honor/Huawei/Realme, CNY launch
+  price + global note) on Home and Phones; curated snapshot dated in-app.
 - My Devices: noon + Amazon.ae price tracking, per-store history, alerts
   on drop/notable rise (AED 20+ or 1%+), ~6h background check + on open.
 - Device Specification: full 15-section spec sheets; built-in + web-fetched

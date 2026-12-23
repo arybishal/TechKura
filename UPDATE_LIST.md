@@ -27,6 +27,20 @@
   My Devices per-store tracking + drop/rise alerts.
   See RELEASE_NOTES_v1.2.0.md.
 
+## v1.3.0 (2026-12-23)
+- Exact-price routes rebuilt: noon catalog JSON API primary
+  (/_vs/nc/mp-customer-catalog-api/api/v3/u/search), noon/Amazon HTML,
+  hidden-WebView DOM extraction fallback for missing stores (serialized,
+  real UA/cookies/JS); progressive auto-fetch on Phones list. VM check:
+  noon times out + amazon.ae 503 bot page from VM IP — routes need the
+  user's UAE phone network; parsers fixture-tested.
+- Upcoming Launches 14 devices + rumored features, Recently Launched
+  in China 13 devices (CNY price, global note), Home + Phones + detail.
+- Offline quota 300 tech + 300 AI (45-day window, bodies 600, images
+  650/56MB caps). Phones glitch fix: snapshot price map, stable keys,
+  remembered list, per-phone checking label, fixed-height price row.
+  See RELEASE_NOTES_v1.3.0.md.
+
 ## Next / open
 - [x] Update hosting: GitHub Releases (arybishal/TechKura), updater wired to latest-release API
 - [ ] Live store-price refresh per country (currently converted estimates)
