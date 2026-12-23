@@ -7,29 +7,52 @@ import java.net.URL
 import java.util.zip.GZIPInputStream
 
 object Net {
-    const val UA = "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Mobile Safari/537.36 TechKura/1.0"
+    const val UA = "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36"
 
     fun get(
         url: String, timeoutMs: Int = 15000,
         headers: Map<String, String> = emptyMap(),
     ): String? {
-        return try {
-            val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-                connectTimeout = timeoutMs; readTimeout = timeoutMs
-                setRequestProperty("User-Agent", UA)
-                setRequestProperty("Accept", "text/html,application/xhtml+xml,application/rss+xml,application/xml;q=0.9,*/*;q=0.8")
-                headers.forEach { (k, v) -> setRequestProperty(k, v) }
-                setRequestProperty("Accept-Encoding", "gzip")
-                setRequestProperty("Accept-Language", "en-AE,en;q=0.9")
-                instanceFollowRedirects = true
-            }
-            if (conn.responseCode !in 200..299) { conn.disconnect(); return null }
-            val stream = if (conn.contentEncoding?.contains("gzip", true) == true)
-                GZIPInputStream(conn.inputStream) else conn.inputStream
-            val text = BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).use { it.readText() }
-            conn.disconnect()
-            text.takeIf { it.isNotBlank() }
-        } catch (_: Exception) { null }
+        // One retry: article pages occasionally drop the first request.
+        return getOnce(url, timeoutMs, headers) ?: getOnce(url, timeoutMs, headers)
+    }
+
+    private fun getOnce(
+        url: String, timeoutMs: Int,
+        headers: Map<String, String>,
+    ): String? {
+        var current = url
+        repeat(6) {
+            try {
+                val conn = (URL(current).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = timeoutMs; readTimeout = timeoutMs
+                    setRequestProperty("User-Agent", UA)
+                    setRequestProperty("Accept", "text/html,application/xhtml+xml,application/rss+xml,application/xml;q=0.9,*/*;q=0.8")
+                    headers.forEach { (k, v) -> setRequestProperty(k, v) }
+                    setRequestProperty("Accept-Encoding", "gzip")
+                    setRequestProperty("Accept-Language", "en-AE,en;q=0.9")
+                    // Manual redirects: HttpURLConnection will not follow
+                    // http->https hops, which many article links still use.
+                    instanceFollowRedirects = false
+                }
+                val code = conn.responseCode
+                if (code in 300..399) {
+                    val loc = conn.getHeaderField("Location")
+                    conn.disconnect()
+                    if (loc.isNullOrBlank()) return null
+                    current = URL(URL(current), loc).toString()
+                    return@repeat
+                }
+                if (code !in 200..299) { conn.disconnect(); return null }
+                val stream = if (conn.contentEncoding?.contains("gzip", true) == true)
+                    GZIPInputStream(conn.inputStream) else conn.inputStream
+                val text = BufferedReader(InputStreamReader(stream, Charsets.UTF_8))
+                    .use { it.readText() }
+                conn.disconnect()
+                return text.takeIf { it.isNotBlank() }
+            } catch (_: Exception) { return null }
+        }
+        return null
     }
 
     /** Download raw bytes (images) with a hard size cap; null on any failure. */
@@ -59,33 +82,102 @@ object Net {
     }
 }
 
-/** Extract readable article paragraphs + hero image from an article page. */
+/** Readability-style extraction of the FULL article from its page:
+ *  JSON-LD articleBody, else the densest article/main/content region,
+ *  keeping paragraphs, headings ("## "), list items, quotes and
+ *  inline images ("[img]url") in order. Nav/ads/related stripped. */
 object ArticleExtract {
-    data class Result(val paragraphs: List<String>, val imageUrl: String?)
+    data class Result(val paragraphs: List<String>, val imageUrl: String?) {
+        val charCount: Int get() = paragraphs.sumOf { it.length }
+    }
+
+    /** Below this a body is a summary, not the full article. */
+    const val FULL_MIN_CHARS = 2500
 
     fun extract(html: String): Result {
-        var s = html
-        val ogImage = Regex("<meta[^>]*property=\"og:image\"[^>]*content=\"([^\"]+)\"").find(s)?.groupValues?.get(1)
-            ?: Regex("<meta[^>]*content=\"([^\"]+)\"[^>]*property=\"og:image\"").find(s)?.groupValues?.get(1)
-        s = s.replace(Regex("(?is)<(script|style|noscript|nav|header|footer|aside|form|iframe)[^>]*>.*?</\\1>"), " ")
-        // Prefer <article> region when present
-        val article = Regex("(?is)<article[^>]*>(.*?)</article>").find(s)?.groupValues?.get(1)
-        val region = if (!article.isNullOrBlank() && article.length > 800) article else s
-        val paras = Regex("(?is)<p[^>]*>(.*?)</p>").findAll(region)
-            .map { Rss.htmlToText(it.groupValues[1]).replace("\n", " ").trim() }
-            .filter { it.length >= 60 }
-            .filterNot { junk(it) }
-            .distinct()
-            .take(40)
-            .toList()
+        val ogImage = Regex("<meta[^>]*property=\"og:image\"[^>]*content=\"([^\"]+)\"").find(html)?.groupValues?.get(1)
+            ?: Regex("<meta[^>]*content=\"([^\"]+)\"[^>]*property=\"og:image\"").find(html)?.groupValues?.get(1)
+        val fromJsonLd = jsonLdBody(html)
+        val fromDom = domBlocks(html)
+        // Whichever route found more real text wins; DOM keeps images.
+        val paras = when {
+            fromJsonLd.sumOf { it.length } > fromDom.sumOf { it.length } * 1.2 &&
+                fromDom.none { it.startsWith("[img]") } -> fromJsonLd
+            fromDom.isNotEmpty() -> fromDom
+            else -> fromJsonLd
+        }
         val img = ogImage?.let { Rss.decodeEntities(it) }?.takeIf { it.startsWith("http") }
-            ?: Regex("<img[^>]*src=\"(https?://[^\"]+)\"").find(region)?.groupValues?.get(1)
-        return Result(paras, img)
+            ?: paras.firstOrNull { it.startsWith("[img]") }?.removePrefix("[img]")
+        return Result(paras.take(240), img)
+    }
+
+    private fun jsonLdBody(html: String): List<String> {
+        val m = Regex("\"articleBody\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"")
+            .findAll(html).maxByOrNull { it.groupValues[1].length } ?: return emptyList()
+        val raw = m.groupValues[1]
+            .replace("\\n", "\n").replace("\\r", " ").replace("\\t", " ")
+            .replace("\\\"", "\"").replace("\\\\", "\\")
+        val text = Rss.htmlToText(raw)
+        return text.split(Regex("\n{2,}")).map { it.replace("\n", " ").trim() }
+            .filter { it.length >= 25 && !junk(it) }.distinct()
+    }
+
+    private fun domBlocks(html: String): List<String> {
+        var s = html
+        s = s.replace(Regex("(?is)<(script|style|noscript|nav|header|footer|aside|form|iframe|svg|button|select)[^>]*>.*?</\\1>"), " ")
+        // Drop obvious non-article containers by class/id keyword.
+        s = s.replace(Regex("(?is)<(div|section|ul)[^>]*(?:class|id)=\"[^\"]*(?:related|recommend|newsletter|subscribe|share|social|comment|promo|advert|sidebar|cookie|paywall|signup|most-popular|trending)[^\"]*\"[^>]*>.*?</\\1>"), " ")
+        val region = bestRegion(s)
+        val out = mutableListOf<String>()
+        val blockRe = Regex(
+            "(?is)<(p|h2|h3|li|blockquote)[^>]*>(.*?)</\\1>" +
+                "|<img[^>]*(?:src|data-src)=\"(https?://[^\"]+)\"[^>]*>")
+        for (m in blockRe.findAll(region)) {
+            val imgUrl = m.groupValues[3]
+            if (imgUrl.isNotBlank()) {
+                val u = Rss.decodeEntities(imgUrl)
+                if (u.startsWith("http") && !u.contains("emoji") &&
+                    !u.contains("gravatar") && !u.contains("1x1") &&
+                    !u.contains("logo") && out.count { it.startsWith("[img]") } < 12 &&
+                    "[img]$u" !in out) out += "[img]$u"
+                continue
+            }
+            val tag = m.groupValues[1].lowercase()
+            val text = Rss.htmlToText(m.groupValues[2]).replace("\n", " ")
+                .replace(Regex("\\s+"), " ").trim()
+            val min = if (tag == "h2" || tag == "h3") 4 else 25
+            if (text.length < min || junk(text) || text in out) continue
+            out += if (tag == "h2" || tag == "h3") "## $text"
+                else if (tag == "li") "• $text" else text
+        }
+        // Trim leading/trailing images with no text around them.
+        while (out.firstOrNull()?.startsWith("[img]") == true) out.removeAt(0)
+        while (out.lastOrNull()?.startsWith("[img]") == true) out.removeAt(out.lastIndex)
+        return out
+    }
+
+    /** Densest candidate region: every <article>/<main>/articleBody/
+     *  content-class block scored by paragraph text, else whole page.
+     *  (Old code took the FIRST </article>, truncating nested markup.) */
+    private fun bestRegion(s: String): String {
+        val candidates = mutableListOf<String>()
+        Regex("(?is)<article[^>]*>(.*)</article>").find(s)?.let { candidates += it.groupValues[1] }
+        Regex("(?is)<main[^>]*>(.*)</main>").find(s)?.let { candidates += it.groupValues[1] }
+        Regex("(?is)itemprop=\"articleBody\"[^>]*>(.*?)</(?:div|section)>")
+            .find(s)?.let { candidates += it.groupValues[1] }
+        Regex("(?is)<div[^>]*(?:class|id)=\"[^\"]*(?:article-body|article__body|story-body|entry-content|post-content|article-content|content-body)[^\"]*\"[^>]*>(.*)</div>")
+            .find(s)?.let { candidates += it.groupValues[1] }
+        fun score(region: String) = Regex("(?is)<p[^>]*>(.*?)</p>").findAll(region)
+            .sumOf { Rss.htmlToText(it.groupValues[1]).length }
+        val best = candidates.maxByOrNull { score(it) }
+        return if (best != null && score(best) > 400) best else s
     }
 
     private fun junk(t: String): Boolean {
         val l = t.lowercase()
         return listOf("cookie", "subscribe", "sign up", "newsletter", "advertisement",
-            "all rights reserved", "privacy policy", "follow us", "share this").any { it in l } && t.length < 220
+            "all rights reserved", "privacy policy", "follow us", "share this",
+            "read more:", "also read", "related:", "terms of use").any { it in l } &&
+            t.length < 220
     }
 }

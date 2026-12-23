@@ -48,14 +48,19 @@ object OfflinePrefetch {
         val now = System.currentTimeMillis()
         // Feed-provided full text is free: cache without a download.
         items.forEach { item ->
-            if (item.body.length > 400 && item.id !in bodies) {
+            if (item.body.length > 400 &&
+                item.body.length > (bodies[item.id]?.body?.length ?: 0)) {
                 bodies[item.id] = NewsStore.CachedBody(
                     item.body.take(NewsStore.MAX_BODY_CHARS), now)
             }
         }
         prefs.saveBodies(bodies)
 
-        val bodyTodo = items.filter { it.id !in bodies }
+        // Missing OR short (summary-length) bodies are (re)fetched from
+        // the original article page — a cached description is not full.
+        val bodyTodo = items.filter {
+            (bodies[it.id]?.body?.length ?: 0) < ArticleExtract.FULL_MIN_CHARS
+        }.sortedByDescending { it.publishedAt }
         val imageTodo = items.mapNotNull { it.imageUrl }
             .filter { it.startsWith("http") }
             .distinct()
@@ -83,14 +88,20 @@ object OfflinePrefetch {
                     }
                 }
             }
+            var done = 0
             bodyFutures.forEach { future ->
                 try {
                     future.get(60, TimeUnit.SECONDS)?.let { (id, body) ->
-                        bodies[id] = NewsStore.CachedBody(
-                            body.take(NewsStore.MAX_BODY_CHARS),
-                            System.currentTimeMillis())
+                        if (body.length > (bodies[id]?.body?.length ?: 0)) {
+                            bodies[id] = NewsStore.CachedBody(
+                                body.take(NewsStore.MAX_BODY_CHARS),
+                                System.currentTimeMillis())
+                        }
                     }
                 } catch (_: Exception) { }
+                // Progressive: persist every 30 so offline fills steadily
+                // even if the app is closed mid-sync (300 + 300 quota).
+                if (++done % 30 == 0) prefs.saveBodies(bodies)
             }
             imageFutures.forEach { future ->
                 try { future.get(60, TimeUnit.SECONDS) } catch (_: Exception) { }

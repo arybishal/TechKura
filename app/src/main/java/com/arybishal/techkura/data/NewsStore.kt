@@ -18,8 +18,8 @@ object NewsStore {
     const val MAX_AI_ITEMS = 300
     const val MAX_ITEMS = MAX_TECH_ITEMS + MAX_AI_ITEMS
     const val MAX_BODIES = 600
-    const val MAX_BODY_CHARS = 8_000
-    const val MAX_TOTAL_BODY_CHARS = 3_600_000
+    const val MAX_BODY_CHARS = 30_000
+    const val MAX_TOTAL_BODY_CHARS = 12_000_000
 
     data class CachedBody(val body: String, val savedAt: Long)
 
@@ -65,7 +65,7 @@ object NewsStore {
         items.forEach { n ->
             arr.put(JSONObject().apply {
                 put("id", n.id); put("title", n.title); put("summary", n.summary)
-                put("body", n.body.take(4000)); put("image", n.imageUrl ?: "")
+                put("body", n.body.take(12000)); put("image", n.imageUrl ?: "")
                 put("link", n.link); put("source", n.sourceName)
                 put("cat", n.category); put("pub", n.publishedAt)
             })
