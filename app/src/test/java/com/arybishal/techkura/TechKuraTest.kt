@@ -328,7 +328,7 @@ class TechKuraTest {
         assertTrue(Updater.httpErrorMessage(404).contains("404"))
         assertTrue(Updater.httpErrorMessage(403).contains("browser"))
         assertTrue(Updater.httpErrorMessage(503).contains("503"))
-        assertTrue(Updater.recentFeatures.first().contains("v1.4.4"))
+        assertTrue(Updater.recentFeatures.first().contains("v1.4.5"))
     }
 
     /** Regression v1.2.0: back closed the app from any screen. */
@@ -477,6 +477,86 @@ class TechKuraTest {
         assertTrue(StorePrice.parseDomOffers("not json", "noon", now).isEmpty())
         assertTrue(StorePrice.AMAZON_DOM_JS.contains("s-search-result"))
         assertTrue(StorePrice.NOON_DOM_JS.contains("/p/"))
+    }
+
+    @Test fun uaePriceMatchingRealTitles() {
+        val now = System.currentTimeMillis()
+        val s25u = PhoneData.byId("s25u")!!
+        // Real noon/Amazon title shape: RAM size before storage. The old
+        // parser read 12GB as storage and rejected the actual phone.
+        assertTrue(StorePrice.matchScore(s25u,
+            "Samsung Galaxy S25 Ultra 5G Dual SIM Titanium Black " +
+            "12GB RAM 256GB With Galaxy AI") >= 4)
+        assertEquals(listOf(256), StorePrice.storageCandidatesGb(
+            "12GB RAM 256GB storage"))
+        // Spelling variants: Fold7 == Fold 7, Pro+ == Pro Plus, GT8.
+        val fold = PhoneData.byId("zfold7")!!
+        assertTrue(StorePrice.matchScore(fold,
+            "Samsung Galaxy Z Fold 7 5G 12GB RAM 512GB") >= 4)
+        val redmi = PhoneData.byId("redmi_n14p")!!
+        assertTrue(StorePrice.matchScore(redmi,
+            "Xiaomi Redmi Note 14 Pro Plus 5G 12GB RAM 512GB") >= 4)
+        val gt8 = PhoneData.byId("realme_gt8p")!!
+        assertTrue(StorePrice.matchScore(gt8,
+            "Realme GT 8 Pro 5G 16GB RAM 512GB") >= 4)
+        // Wrong variant / accessory / refurbished still rejected.
+        val s25 = PhoneData.byId("s25")!!
+        assertTrue(StorePrice.matchScore(s25,
+            "Samsung Galaxy S25 Ultra 256GB") < 0)
+        assertTrue(StorePrice.matchScore(s25u,
+            "Galaxy S25 Ultra Tempered Glass Screen Protector") < 0)
+        assertTrue(StorePrice.matchScore(s25u,
+            "Samsung Galaxy S25 Ultra 256GB (Renewed)") < 0)
+        // Query variants: brand+model first, storage variant present.
+        val queries = StorePrice.queriesFor(s25u)
+        assertEquals("Samsung Galaxy S25 Ultra", queries.first())
+        assertTrue(queries.any { it.endsWith("256GB") })
+        // Noon catalog shape: url=slug + sku builds canonical product URL,
+        // sale_price wins, not-buyable rows dropped.
+        val noonJson = """{"nbHits":3,"hits":[
+          {"name":"Galaxy S25 Ultra 5G Dual SIM Titanium Black 12GB RAM 256GB",
+           "brand":"Samsung","price":5099,"sale_price":2699,
+           "sku":"N70123456V","url":"samsung-galaxy-s25-ultra-5g",
+           "is_buyable":true},
+          {"name":"Galaxy S25 Ultra 5G 12GB RAM 512GB","brand":"Samsung",
+           "sale_price":3199,"sku":"N70123457V",
+           "url":"samsung-galaxy-s25-ultra-512","is_buyable":true},
+          {"name":"Galaxy S25 Ultra 5G 256GB","brand":"Samsung",
+           "sale_price":2499,"sku":"N70123458V",
+           "url":"samsung-galaxy-s25-ultra-oos","is_buyable":false}]}"""
+        val noon = StorePrice.parseNoon(noonJson, now)
+        assertEquals(2, noon.size)
+        val bestNoon = StorePrice.bestPerStore(s25u, noon)
+        assertEquals(2699.0, bestNoon.first().priceAed, 0.01)
+        assertEquals("https://www.noon.com/uae-en/" +
+            "samsung-galaxy-s25-ultra-5g/N70123456V/p/",
+            bestNoon.first().url)
+        // Amazon newer markup: aria-label title + offscreen price.
+        val amz = StorePrice.parseAmazon(
+            "<div data-asin=\"B0DDDDDDDD\"><h2 aria-label=\"" +
+            "Samsung Galaxy S25 Ultra 5G AI Smartphone 12GB RAM 256GB\">" +
+            "</h2><span class=\"a-offscreen\">AED 3,499.00</span></div>", now)
+        assertEquals(1, amz.size)
+        assertEquals(3499.0,
+            StorePrice.bestPerStore(s25u, amz).first().priceAed, 0.01)
+        // Accessory-priced listing that matches title is sanity-rejected.
+        val cheap = listOf(StoreOffer("noon",
+            "Samsung Galaxy S25 Ultra 256GB", 149.0,
+            "https://www.noon.com/uae-en/x/N1/p/", now))
+        assertTrue(StorePrice.bestPerStore(s25u, cheap).isEmpty())
+        // DOM object shape carries blocked flag.
+        val (domOffers, blocked) = StorePrice.parseDomResult(
+            "{\"blocked\":true,\"offers\":[]}", "Amazon.ae", now)
+        assertTrue(domOffers.isEmpty() && blocked)
+        assertTrue(StorePrice.isBlockedPage(
+            "<title>Robot Check</title> Enter the characters you see"))
+        // Latest Android flagships are in the priced Phones list.
+        listOf("op15", "mi17", "vivox300p", "findx9p", "iqoo15",
+            "honor_m8p", "realme_gt8p").forEach { id ->
+            val phone = PhoneData.byId(id)
+            assertTrue("$id present + launched",
+                phone != null && !phone.upcoming)
+        }
     }
 
     @Test fun upcomingAndChinaLaunchData() {
