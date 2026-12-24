@@ -23,6 +23,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.arybishal.techkura.data.*
@@ -170,8 +172,9 @@ fun PhoneSearchDialog(
 
 @Composable
 fun CompareHeaderCard(state: AppState, phone: Phone?, onSearch: () -> Unit) {
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Color.White)
-        .clickable { onSearch() }.padding(12.dp),
+    Column(Modifier.fillMaxWidth().fillMaxHeight().clip(RoundedCornerShape(10.dp))
+        .background(Color.White).clickable { onSearch() }
+        .padding(horizontal = 10.dp, vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
         if (phone?.imageUrl != null) {
             NetImage(phone.imageUrl, Modifier.size(84.dp).clip(RoundedCornerShape(8.dp)))
@@ -182,66 +185,113 @@ fun CompareHeaderCard(state: AppState, phone: Phone?, onSearch: () -> Unit) {
             }
         }
         Spacer(Modifier.height(8.dp))
-        EllipsisText(phone?.name ?: "Pick phone", MaterialTheme.typography.titleSmall, 2)
+        Text(phone?.name ?: "Pick phone", style = MaterialTheme.typography.titleSmall,
+            color = TK.Ink, textAlign = TextAlign.Center, maxLines = 2,
+            overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth())
+        Spacer(Modifier.height(3.dp))
         Text(phone?.let { phonePriceText(state, it) } ?: "Tap to search",
-            color = TK.Red, fontWeight = FontWeight.Bold,
-            style = MaterialTheme.typography.bodySmall)
+            color = TK.Red, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
+            style = MaterialTheme.typography.bodySmall, modifier = Modifier.fillMaxWidth())
         if (phone != null && phone.score > 0) {
             Spacer(Modifier.height(6.dp)); ScoreBadge(phone.score)
         }
         if (phone?.isWebFetched == true) {
             Spacer(Modifier.height(4.dp))
-            Text("Live data · fetched from web", color = TK.Green,
-                style = MaterialTheme.typography.labelSmall)
+            Text("Live data \u00b7 fetched from web", color = TK.Green,
+                textAlign = TextAlign.Center, style = MaterialTheme.typography.labelSmall)
         }
-        Spacer(Modifier.height(6.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Spacer(Modifier.height(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+            modifier = Modifier.fillMaxWidth()) {
             Icon(Icons.Search, null, tint = TK.Navy, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(4.dp))
-            Text("Search / swap", color = TK.Navy,
+            Text("Search / swap", color = TK.Navy, maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.labelMedium)
         }
     }
 }
 
+/**
+ * Spec table as a fixed grid. v1.4.4 rebuild: the old rows put a
+ * SelectionContainer as a weighted Row child; it measured its text
+ * unbounded, so long values ate the label column, the two phones'
+ * values ran together with no gap, and rows left huge blank space
+ * (user video 2026-12-24). Now: one SelectionContainer around the
+ * whole table (text still selectable), plain weighted cells with
+ * padding + vertical dividers, row height = tallest cell only.
+ * Columns: label 28% | phone A 36% | phone B 36%
+ * (single-phone sheet: label 34% | value 66%).
+ */
+@Composable
+private fun SpecCell(text: String, modifier: Modifier, color: Color,
+                     bold: Boolean = false) {
+    Text(text, style = MaterialTheme.typography.bodySmall, color = color,
+        fontWeight = if (bold) FontWeight.ExtraBold else FontWeight.Normal,
+        modifier = modifier.padding(horizontal = 10.dp, vertical = 9.dp))
+}
+
+@Composable
+private fun SpecDivider() {
+    Box(Modifier.width(1.dp).fillMaxHeight().background(TK.Hairline))
+}
+
+/** Column header row aligned to the same grid as the spec rows. */
+@Composable
+fun SpecTableHeader(nameA: String, nameB: String?) {
+    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).background(TK.ChipBg)) {
+        Box(Modifier.weight(if (nameB == null) 0.34f else 0.28f))
+        SpecDivider()
+        SpecCell(nameA, Modifier.weight(if (nameB == null) 0.66f else 0.36f),
+            TK.Navy, bold = true)
+        if (nameB != null) {
+            SpecDivider()
+            SpecCell(nameB, Modifier.weight(0.36f), TK.Navy, bold = true)
+        }
+    }
+    Hairline()
+}
+
 @Composable
 fun SpecSections(sections: List<CompareSpec.Section>, nameA: String, nameB: String?) {
+    val clean = remember(sections) { CompareSpec.normalize(sections) }
     var collapsed by remember { mutableStateOf<Set<String>>(emptySet()) }
-    Column {
-        sections.forEach { section ->
-            Row(Modifier.fillMaxWidth().background(TK.ChipBg)
-                .clickable {
-                    collapsed = if (section.title in collapsed)
-                        collapsed - section.title else collapsed + section.title
+    SelectionContainer {
+        Column {
+            clean.forEach { section ->
+                Row(Modifier.fillMaxWidth().background(TK.ChipBg)
+                    .clickable {
+                        collapsed = if (section.title in collapsed)
+                            collapsed - section.title else collapsed + section.title
+                    }
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text(section.title.uppercase(),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TK.Navy, modifier = Modifier.weight(1f))
+                    Text(if (section.title in collapsed) "\u25b8" else "\u25be",
+                        color = TK.Navy)
                 }
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Text(section.title.uppercase(), style = MaterialTheme.typography.labelSmall,
-                    color = TK.Navy, modifier = Modifier.weight(1f))
-                Text(if (section.title in collapsed) "▸" else "▾", color = TK.Navy)
-            }
-            if (section.title !in collapsed) {
-                Column(Modifier.background(Color.White)) {
-                    section.rows.forEach { r ->
-                        Row(Modifier.fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 10.dp)) {
-                            Text(r.label, style = MaterialTheme.typography.bodySmall,
-                                color = TK.Muted, modifier = Modifier.weight(0.9f))
-                            SelectionContainer(Modifier.weight(1.15f)) {
-                                Text((if (r.winner == 1) "✓ " else "") + r.va,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    fontWeight = if (r.winner == 1) FontWeight.ExtraBold
-                                        else FontWeight.Normal,
-                                    color = if (r.winner == 1) TK.Green else TK.Ink)
-                            }
+                if (section.title !in collapsed) {
+                    section.rows.forEachIndexed { i, r ->
+                        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)
+                            .background(if (i % 2 == 0) Color.White
+                                        else Color(0xFFF7F9FB))) {
+                            SpecCell(r.label,
+                                Modifier.weight(if (nameB == null) 0.34f else 0.28f),
+                                TK.Muted, bold = true)
+                            SpecDivider()
+                            SpecCell((if (r.winner == 1) "\u2713 " else "") + r.va,
+                                Modifier.weight(if (nameB == null) 0.66f else 0.36f),
+                                if (r.winner == 1) TK.Green else TK.Ink,
+                                bold = r.winner == 1)
                             if (nameB != null) {
-                                SelectionContainer(Modifier.weight(1.15f)) {
-                                    Text((if (r.winner == 2) "✓ " else "") + r.vb,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        fontWeight = if (r.winner == 2) FontWeight.ExtraBold
-                                            else FontWeight.Normal,
-                                        color = if (r.winner == 2) TK.Green else TK.Ink)
-                                }
+                                SpecDivider()
+                                SpecCell((if (r.winner == 2) "\u2713 " else "") + r.vb,
+                                    Modifier.weight(0.36f),
+                                    if (r.winner == 2) TK.Green else TK.Ink,
+                                    bold = r.winner == 2)
                             }
                         }
                         Hairline()
@@ -263,10 +313,11 @@ fun CompareScreen(state: AppState) {
         state.ensurePrices(listOfNotNull(a, b))
     }
     Column(Modifier.fillMaxSize().verticalScroll(state.compareScroll)) {
-        Row(Modifier.fillMaxWidth().padding(16.dp),
+        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).padding(16.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) { CompareHeaderCard(state, a) { pickingSlot = 0 } }
+            Box(Modifier.weight(1f).fillMaxHeight()) {
+                CompareHeaderCard(state, a) { pickingSlot = 0 } }
             Box(Modifier.size(40.dp).clip(RoundedCornerShape(20.dp)).background(TK.Navy)
                 .clickable {
                     if (state.compareIds.size == 2)
@@ -274,7 +325,8 @@ fun CompareScreen(state: AppState) {
                 }, contentAlignment = Alignment.Center) {
                 Text("⇄", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
             }
-            Box(Modifier.weight(1f)) { CompareHeaderCard(state, b) { pickingSlot = 1 } }
+            Box(Modifier.weight(1f).fillMaxHeight()) {
+                CompareHeaderCard(state, b) { pickingSlot = 1 } }
         }
         Row(Modifier.padding(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -336,14 +388,7 @@ fun CompareScreen(state: AppState) {
                 it.title in listOf("Main Camera", "Selfie Camera", "Scores")
             }
             if (differencesOnly) sections = CompareSpec.differences(sections)
-            Row(Modifier.fillMaxWidth().background(TK.ChipBg)
-                .padding(horizontal = 16.dp, vertical = 10.dp)) {
-                Text("", Modifier.weight(0.9f))
-                Text(a.name, style = MaterialTheme.typography.labelMedium, color = TK.Navy,
-                    modifier = Modifier.weight(1.15f))
-                Text(b.name, style = MaterialTheme.typography.labelMedium, color = TK.Navy,
-                    modifier = Modifier.weight(1.15f))
-            }
+            SpecTableHeader(a.name, b.name)
             SpecSections(sections, a.name, b.name)
         }
         if (state.savedComparisons.isNotEmpty()) {
@@ -400,14 +445,7 @@ fun SavedComparisonScreen(state: AppState, cmp: SavedComparison) {
                 style = MaterialTheme.typography.bodySmall, color = TK.Muted,
                 modifier = Modifier.padding(horizontal = 16.dp))
             Spacer(Modifier.height(12.dp))
-            Row(Modifier.fillMaxWidth().background(TK.ChipBg)
-                .padding(horizontal = 16.dp, vertical = 10.dp)) {
-                Text("", Modifier.weight(0.9f))
-                Text(cmp.a.name, style = MaterialTheme.typography.labelMedium,
-                    color = TK.Navy, modifier = Modifier.weight(1.15f))
-                Text(cmp.b.name, style = MaterialTheme.typography.labelMedium,
-                    color = TK.Navy, modifier = Modifier.weight(1.15f))
-            }
+            SpecTableHeader(cmp.a.name, cmp.b.name)
             SpecSections(
                 CompareSpec.sections(cmp.a, cmp.b,
                     phonePriceText(state, cmp.a), phonePriceText(state, cmp.b)),
