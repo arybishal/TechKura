@@ -101,3 +101,14 @@
   as implementation, so they were absent from the APK dex (user screenshot
   'Voice pack failed: NoClassDefFoundError'). Now linked; dex verified to
   contain the classes. See RELEASE_NOTES_v1.4.3.md.
+
+## v1.4.4 (2026-12-24)
+- Compare spec table rebuilt as fixed 3-column grid (label 28% | A 36% |
+  B 36%, vertical dividers, zebra rows, winner check in-cell, one
+  SelectionContainer around the table). Root cause: SelectionContainer
+  as a weighted Row child measured text unbounded, eating the label
+  column and concatenating both phones' values with blank gaps (user
+  video OnePlus 16 vs Poco F9 Ultra). CompareSpec.normalize merges
+  duplicate sections, drops blank-label/no-data rows, de-dupes labels,
+  collapses whitespace. Header cards equal height, centred, no clip.
+  Tests +compareNormalizeMergesAndDropsJunk. See RELEASE_NOTES_v1.4.4.md.

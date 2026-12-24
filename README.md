@@ -6,7 +6,7 @@ Package `com.arybishal.techkura`. Download the latest APK from
 Design lock: Prototype A Light Editorial (white/grey, light masthead since v1.2.0, red accent).
 Logo lock: Red 3 (red, white K in smartphone outline + spark).
 
-## Features (v1.4.1)
+## Features (v1.4.4)
 - Back button goes one step back everywhere (detail/reader/settings/inbox
   pop, tabs return Home, double-back on Home exits); scroll position kept.
 - Light editorial masthead: logo, search (news + phones, offline), bell
@@ -102,4 +102,4 @@ In-app updater checks GitHub Releases of `arybishal/TechKura`
 Recent features from the release-note bullet lines and downloads the
 `TechKura.apk` release asset. Downloaded APK is verified before install:
 same package + same signing certificate, else refused.
-- v1.4.3: voice pack extraction fixed for real — commons-io/commons-lang3 now linked as implementation deps in build.gradle.kts (v1.4.2 only placed jars in app/libs, dex lacked them), dex-verified class definitions, R8 dontwarn MethodHandleProxies. v1.4.2: Range resume, crash-guarded install, last-error display in Voices.
+- v1.4.4: compare spec table rebuilt as fixed 3-column grid (label/A/B, dividers, no concatenated values or blank gaps); sections de-duplicated. v1.4.3: voice pack extraction fixed for real — commons-io/commons-lang3 now linked as implementation deps in build.gradle.kts (v1.4.2 only placed jars in app/libs, dex lacked them), dex-verified class definitions, R8 dontwarn MethodHandleProxies. v1.4.2: Range resume, crash-guarded install, last-error display in Voices.
