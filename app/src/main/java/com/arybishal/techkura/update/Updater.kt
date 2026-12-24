@@ -25,7 +25,7 @@ data class UpdateInfo(val versionName: String, val features: List<String>, val a
 object Updater {
     const val MANIFEST_URL = "https://api.github.com/repos/arybishal/TechKura/releases/latest"
 
-    val recentFeatures = listOf(
+    val recentFeatures = listOf(        "UAE prices fixed: latest Android phones added, noon/Amazon.ae matching rebuilt (v1.4.5)",        "Price check status in phone detail: found / no match / blocked per store",
         "Compare table fixed: proper 3-column grid, values no longer run together (v1.4.4)",
         "Compare sections de-duplicated, blank rows removed, header cards aligned",
         "Voice pack extraction fixed for real: missing helper libraries now linked into the app (v1.4.3)",
