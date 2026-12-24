@@ -76,9 +76,10 @@ fun PhonesScreen(state: AppState, deviceSpecMode: Boolean = false) {
             else -> filtered.sortedByDescending { it.score }
         }
     }
-    // Auto-fetch exact prices for the visible top phones, progressive.
-    val topIds = remember(list) { list.take(24).map { it.id } }
-    LaunchedEffect(topIds) { state.ensurePrices(list.take(24)) }
+    // Auto-fetch exact prices for ALL phones in the list, progressive
+    // (v1.4.5: was top-24 only, latest phones below never fetched).
+    val listIds = remember(list) { list.map { it.id } }
+    LaunchedEffect(listIds) { state.ensurePrices(list) }
     Column(Modifier.fillMaxSize()) {
         if (deviceSpecMode) ScreenTopBar(state, "Device Specification")
         OutlinedTextField(
@@ -382,6 +383,24 @@ fun PhoneDetailScreen(state: AppState, id: String) {
                                 shape = RoundedCornerShape(8.dp)) { Text("Buy") }
                         }
                         Hairline()
+                    }
+                }
+                // Price-check debug line: per-store outcome + time, so a
+                // screenshot shows blocked vs no-match vs found.
+                val statuses = state.priceStatus[phone.id].orEmpty()
+                if (!phone.upcoming && statuses.isNotEmpty()) {
+                    val attempt = state.priceAttemptAt[phone.id] ?: 0L
+                    SelectionContainer {
+                        Text(
+                            "Price check · " +
+                                statuses.joinToString(" · ") { it.label } +
+                                if (attempt > 0) " · " + SimpleDateFormat(
+                                    "d MMM HH:mm", Locale.ENGLISH)
+                                    .format(Date(attempt)) else "",
+                            color = TK.Muted,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(
+                                horizontal = 16.dp, vertical = 4.dp))
                     }
                 }
                 if (!phone.upcoming) {

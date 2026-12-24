@@ -129,7 +129,8 @@ class AppState(val prefs: Prefs) {
     /** Last price-check attempt per phone (force refresh included),
      *  so unavailable can show when it was last really checked. */
     val priceAttemptAt = mutableStateMapOf<String, Long>()
-    private val pricesRequested = mutableSetOf<String>()
+    /** Per-store price-check outcome for the detail debug line. */
+    val priceStatus = mutableStateMapOf<String, List<StoreStatus>>()
 
     fun bestOffer(phone: Phone): StoreOffer? =
         storePrices[phone.id]?.minByOrNull { it.priceAed }
@@ -144,13 +145,20 @@ class AppState(val prefs: Prefs) {
     suspend fun ensurePrices(phones: List<Phone>, force: Boolean = false) {
         val now = System.currentTimeMillis()
         val todo = phones.filter { phone ->
-            !phone.upcoming && (force ||
-                (phone.id !in pricesRequested &&
-                    (storePrices[phone.id]?.maxOfOrNull { it.checkedAt } ?: 0L) <
-                    now - StorePrice.CACHE_TTL_MS))
+            if (phone.upcoming || phone.id in priceLoadingIds) return@filter false
+            if (force) return@filter true
+            val offers = storePrices[phone.id].orEmpty()
+            val freshBoth = offers.map { it.store }.distinct().size >= 2 &&
+                (offers.maxOfOrNull { it.checkedAt } ?: 0L) >
+                now - StorePrice.CACHE_TTL_MS
+            if (freshBoth) return@filter false
+            // No negative cache: unavailable / one-store-missing phones
+            // retry after 30 min (old code never retried in-session).
+            val attempt = priceAttemptAt[phone.id] ?: 0L
+            attempt == 0L || now - attempt > StorePrice.RETRY_MS
         }.distinctBy { it.id }
         if (todo.isEmpty()) return
-        todo.forEach { pricesRequested += it.id }
+        todo.forEach { priceLoadingIds += it.id }
         pricesLoading = true
         val gate = kotlinx.coroutines.sync.Semaphore(3)
         try {
@@ -159,18 +167,27 @@ class AppState(val prefs: Prefs) {
                     async {
                         gate.acquire()
                         try {
-                            if (phone.id !in priceLoadingIds) {
-                                priceLoadingIds += phone.id
-                            }
-                            val offers = try {
+                            val result = try {
                                 WebPriceFetcher.fetchOffers(prefs.appContext, phone)
-                            } catch (_: Exception) { emptyList() }
+                            } catch (_: Exception) {
+                                PriceResult(emptyList(), emptyList())
+                            }
                             priceAttemptAt[phone.id] = System.currentTimeMillis()
-                            if (offers.isNotEmpty()) {
-                                storePrices[phone.id] = offers
+                            if (result.statuses.isNotEmpty()) {
+                                priceStatus[phone.id] = result.statuses
+                            }
+                            if (result.offers.isNotEmpty()) {
+                                // Merge: keep a store's last real price if
+                                // this check only found the other store.
+                                val merged = (result.offers +
+                                    storePrices[phone.id].orEmpty())
+                                    .groupBy { it.store }.values
+                                    .map { it.maxByOrNull { o -> o.checkedAt }!! }
+                                    .sortedBy { it.priceAed }
+                                storePrices[phone.id] = merged
                                 withContext(Dispatchers.IO) {
                                     val cache = prefs.storeOffers().toMutableMap()
-                                    cache[phone.id] = offers
+                                    cache[phone.id] = merged
                                     prefs.saveStoreOffers(cache)
                                 }
                             }

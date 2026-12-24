@@ -184,7 +184,7 @@ fun runPriceChecks(context: Context, force: Boolean = false): List<AlertItem> {
             // runs off-main and WebView work hops to the main looper.
             PriceWatch.pointsFrom(kotlinx.coroutines.runBlocking {
                 com.arybishal.techkura.data.WebPriceFetcher
-                    .fetchOffers(context.applicationContext, device.phone)
+                    .fetchOffers(context.applicationContext, device.phone).offers
             })
         } catch (_: Exception) { emptyList() }
         var current = device.copy(lastCheckedAt = now)
