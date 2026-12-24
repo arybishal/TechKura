@@ -255,6 +255,58 @@ class TechKuraTest {
         assertTrue(diffs.all { s -> s.rows.all { it.va != it.vb } })
     }
 
+
+    /** Regression v1.4.4: compare table ran values together / blank
+     *  gaps (user video). Grid is UI, but its data must be clean:
+     *  duplicate sections merged once, blank-label / no-data rows
+     *  dropped, duplicate labels de-duplicated, whitespace collapsed,
+     *  long values kept whole for wrapping in their own column. */
+    @Test fun compareNormalizeMergesAndDropsJunk() {
+        val longBands = "1, 2, 3, 5, 7, 8, 18, 25, 26, 28, 34, 38, 39, 40, " +
+            "41, 48, 66, 75, 77, 78, 79, 80, 81, 83, 84, 89, 91, 92, 93, " +
+            "94, 95, 98 SA/NSA/Sub6"
+        val messy = listOf(
+            CompareSpec.Section("Body", listOf(
+                CompareSpec.Row("Dimensions",
+                    "161.4 x 76.7 x 8.5 mm (6.35 x 3.02 x 0.33 in)",
+                    "163.5 x 77.9 x 8.7 mm (6.44 x 3.07 x 0.34 in)"),
+                CompareSpec.Row("", "orphan", "orphan"),
+                CompareSpec.Row("Weight", "217 g", "235 g", winner = 1),
+                CompareSpec.Row("Weight", "\u2014", "\u2014"),
+                CompareSpec.Row("Build", "Glass front\n(Crystal Shield Glass)",
+                    "Glass front (Corning Gorilla Glass)"),
+            )),
+            CompareSpec.Section("BODY", listOf(
+                CompareSpec.Row("SIM", "Nano-SIM", "Nano-SIM"),
+                CompareSpec.Row("IP rating", "\u2014", "\u2014"),
+            )),
+            CompareSpec.Section("Network", listOf(
+                CompareSpec.Row("Technology", "GSM / HSPA / LTE / 5G",
+                    "GSM / HSPA / LTE / 5G"),
+                CompareSpec.Row("5G bands", longBands, longBands),
+            )),
+            CompareSpec.Section("Empty", listOf(
+                CompareSpec.Row("Nothing", "\u2014", ""))),
+        )
+        val clean = CompareSpec.normalize(messy)
+        assertEquals(listOf("Body", "Network"), clean.map { it.title })
+        val body = clean[0]
+        assertEquals(listOf("Dimensions", "Weight", "Build", "SIM"),
+            body.rows.map { it.label })
+        assertEquals(1, body.rows.first { it.label == "Weight" }.winner)
+        assertEquals("Glass front (Crystal Shield Glass)",
+            body.rows.first { it.label == "Build" }.va)
+        assertEquals(longBands,
+            clean[1].rows.first { it.label == "5G bands" }.va)
+        // Real sections: unique titles, every row labelled with data.
+        val real = CompareSpec.sections(PhoneData.byId("s25u")!!,
+            PhoneData.byId("ip17pm")!!, "AED 5,000", "AED 4,600")
+        assertEquals(real.size, real.map { it.title.lowercase() }.distinct().size)
+        assertTrue(real.all { s -> s.rows.all {
+            it.label.isNotBlank() && !(it.va == "\u2014" && it.vb == "\u2014") } })
+        assertTrue(real.any { it.title == "Main Camera" })
+    }
+
     /** Regression v1.1.1: update download failed silently. Redirects
      *  (GitHub 302 -> release-assets), progress and per-stage error
      *  messages are pure helpers so they stay testable. */
@@ -276,7 +328,7 @@ class TechKuraTest {
         assertTrue(Updater.httpErrorMessage(404).contains("404"))
         assertTrue(Updater.httpErrorMessage(403).contains("browser"))
         assertTrue(Updater.httpErrorMessage(503).contains("503"))
-        assertTrue(Updater.recentFeatures.first().contains("v1.4.2"))
+        assertTrue(Updater.recentFeatures.first().contains("v1.4.4"))
     }
 
     /** Regression v1.2.0: back closed the app from any screen. */
