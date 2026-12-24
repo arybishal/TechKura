@@ -32,48 +32,72 @@ import kotlin.coroutines.resume
  */
 object WebPriceFetcher {
     private val mutex = Mutex()
-    private const val PAGE_TIMEOUT_MS = 25_000L
-    private const val POLL_MS = 900L
+    private const val PAGE_TIMEOUT_MS = 45_000L
+    private const val POLL_MS = 800L
 
     /**
-     * Best exact offers for [phone]: plain routes first, WebView
-     * fallback only for stores still missing. Call from any
-     * dispatcher; WebView work hops to main internally.
+     * Best exact offers + per-store status: plain routes first,
+     * WebView fallback (2 query variants, scroll + long poll) only
+     * for stores still missing.
      */
-    suspend fun fetchOffers(context: Context, phone: Phone): List<StoreOffer> {
-        if (phone.upcoming) return emptyList()
+    suspend fun fetchOffers(context: Context, phone: Phone): PriceResult {
+        if (phone.upcoming) return PriceResult(emptyList(), emptyList())
         val plain = withContext(Dispatchers.IO) {
-            try { StorePrice.fetchOffers(phone) } catch (_: Exception) { emptyList() }
+            try { StorePrice.fetchOffersDetailed(phone) }
+            catch (_: Exception) { PriceResult(emptyList(), emptyList()) }
         }
-        val haveNoon = plain.any { it.store == "noon" }
-        val haveAmazon = plain.any { it.store == "Amazon.ae" }
-        if (haveNoon && haveAmazon) return plain
-        val query = StorePrice.queryFor(phone)
+        val statuses = plain.statuses.associateBy { it.store }.toMutableMap()
+        val missing = listOf("noon", "Amazon.ae").filter { store ->
+            plain.offers.none { it.store == store } }
+        if (missing.isEmpty()) return plain
         val extra = mutableListOf<StoreOffer>()
         mutex.withLock {
-            if (!haveAmazon) {
-                extra += fetchViaWebView(
-                    context, StorePrice.amazonSearchUrl(query),
-                    StorePrice.AMAZON_DOM_JS, "Amazon.ae")
-            }
-            if (!haveNoon) {
-                extra += fetchViaWebView(
-                    context, StorePrice.noonSearchUrl(query),
-                    StorePrice.NOON_DOM_JS, "noon")
+            for (store in missing) {
+                val js = if (store == "Amazon.ae") StorePrice.AMAZON_DOM_JS
+                    else StorePrice.NOON_DOM_JS
+                var storeStatus: StoreStatus? = statuses[store]
+                for (query in StorePrice.queriesFor(phone).take(2)) {
+                    val url = if (store == "Amazon.ae")
+                        StorePrice.amazonSearchUrl(query)
+                        else StorePrice.noonSearchUrl(query)
+                    val (offers, blocked) = fetchViaWebView(context, url, js, store)
+                    extra += offers
+                    val matched = StorePrice.bestPerStore(phone, offers)
+                        .any { it.store == store }
+                    val now = System.currentTimeMillis()
+                    val st = when {
+                        matched -> StoreStatus(store, "found", "", now)
+                        blocked -> StoreStatus(store, "blocked", "bot check", now)
+                        offers.isEmpty() -> StoreStatus(store, "no match",
+                            "0 listings", now)
+                        else -> StoreStatus(store, "no match",
+                            "${offers.size} listings, none matched", now)
+                    }
+                    storeStatus = StorePrice.betterStatus(storeStatus, st)
+                    if (matched || blocked) break
+                }
+                storeStatus?.let { statuses[store] = it }
             }
         }
-        if (extra.isEmpty()) return plain
-        return StorePrice.bestPerStore(phone, plain + extra)
+        val offers = StorePrice.bestPerStore(phone, plain.offers + extra)
+        val finalStatuses = listOf("noon", "Amazon.ae").map { store ->
+            val offer = offers.firstOrNull { it.store == store }
+            val st = statuses[store] ?: StoreStatus(store, "error",
+                "not checked", System.currentTimeMillis())
+            if (offer != null) StoreStatus(store, "found", offer.priceText,
+                System.currentTimeMillis()) else st
+        }
+        return PriceResult(offers, finalStatuses)
     }
 
-    /** Load [url] hidden, poll [js] until it yields offers or timeout. */
+    /** Load [url] hidden, poll [js] until offers render or timeout. */
     private suspend fun fetchViaWebView(
         context: Context, url: String, js: String, store: String,
-    ): List<StoreOffer> {
+    ): Pair<List<StoreOffer>, Boolean> {
         val raw = withTimeoutOrNull(PAGE_TIMEOUT_MS) {
             withContext(Dispatchers.Main) { loadAndExtract(context, url, js) }
-        } ?: return emptyList()
-        return StorePrice.parseDomOffers(raw, store, System.currentTimeMillis())
+        } ?: return emptyList<StoreOffer>() to false
+        return StorePrice.parseDomResult(raw, store, System.currentTimeMillis())
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -102,8 +126,11 @@ object WebPriceFetcher {
             wv.settings.apply {
                 javaScriptEnabled = true
                 domStorageEnabled = true
-                loadsImagesAutomatically = false
-                blockNetworkImage = true
+                loadsImagesAutomatically = true
+                blockNetworkImage = false
+                useWideViewPort = true
+                loadWithOverviewMode = true
+                databaseEnabled = true
                 // Real Chrome-mobile UA without the WebView marker.
                 userAgentString = userAgentString
                     .replace("; wv", "")
@@ -127,17 +154,22 @@ object WebPriceFetcher {
                 if (finished) return
                 polls++
                 try {
+                    // Scroll so lazy result cards render.
+                    wv.evaluateJavascript(
+                        "window.scrollBy(0, Math.floor(window.innerHeight*0.9));",
+                        null)
                     wv.evaluateJavascript(js) { value ->
-                        val offers = StorePrice.parseDomOffers(
+                        val (offers, blocked) = StorePrice.parseDomResult(
                             value, "poll", System.currentTimeMillis())
                         when {
-                            offers.isNotEmpty() -> finish(value)
-                            polls >= 18 -> finish(value)
+                            blocked -> finish(value)
+                            offers.size >= 8 && polls >= 4 -> finish(value)
+                            polls >= 30 -> finish(value)
                             else -> handler.postDelayed({ poll() }, POLL_MS)
                         }
                     }
                 } catch (_: Exception) {
-                    if (polls >= 18) finish(null)
+                    if (polls >= 30) finish(null)
                     else handler.postDelayed({ poll() }, POLL_MS)
                 }
             }

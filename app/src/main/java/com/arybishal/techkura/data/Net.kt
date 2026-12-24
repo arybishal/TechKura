@@ -7,6 +7,9 @@ import java.net.URL
 import java.util.zip.GZIPInputStream
 
 object Net {
+    /** Body + failure kind, so callers can show blocked/timeout honestly. */
+    data class Result(val body: String?, val code: Int, val error: String?)
+
     const val UA = "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36"
 
     fun get(
@@ -14,13 +17,20 @@ object Net {
         headers: Map<String, String> = emptyMap(),
     ): String? {
         // One retry: article pages occasionally drop the first request.
-        return getOnce(url, timeoutMs, headers) ?: getOnce(url, timeoutMs, headers)
+        return getOnce(url, timeoutMs, headers).body
+            ?: getOnce(url, timeoutMs, headers).body
     }
+
+    /** Single attempt (no hidden retry) with HTTP code / error kind. */
+    fun getDetailed(
+        url: String, timeoutMs: Int = 15000,
+        headers: Map<String, String> = emptyMap(),
+    ): Result = getOnce(url, timeoutMs, headers)
 
     private fun getOnce(
         url: String, timeoutMs: Int,
         headers: Map<String, String>,
-    ): String? {
+    ): Result {
         var current = url
         repeat(6) {
             try {
@@ -39,20 +49,25 @@ object Net {
                 if (code in 300..399) {
                     val loc = conn.getHeaderField("Location")
                     conn.disconnect()
-                    if (loc.isNullOrBlank()) return null
+                    if (loc.isNullOrBlank()) return Result(null, code, "redirect without location")
                     current = URL(URL(current), loc).toString()
                     return@repeat
                 }
-                if (code !in 200..299) { conn.disconnect(); return null }
+                if (code !in 200..299) { conn.disconnect(); return Result(null, code, "HTTP $code") }
                 val stream = if (conn.contentEncoding?.contains("gzip", true) == true)
                     GZIPInputStream(conn.inputStream) else conn.inputStream
                 val text = BufferedReader(InputStreamReader(stream, Charsets.UTF_8))
                     .use { it.readText() }
                 conn.disconnect()
-                return text.takeIf { it.isNotBlank() }
-            } catch (_: Exception) { return null }
+                val body = text.takeIf { it.isNotBlank() }
+                return Result(body, code, if (body == null) "empty response" else null)
+            } catch (e: java.net.SocketTimeoutException) {
+                return Result(null, 0, "timeout")
+            } catch (e: Exception) {
+                return Result(null, 0, e.javaClass.simpleName)
+            }
         }
-        return null
+        return Result(null, 0, "too many redirects")
     }
 
     /** Download raw bytes (images) with a hard size cap; null on any failure. */
