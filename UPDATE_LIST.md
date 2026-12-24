@@ -112,3 +112,16 @@
   duplicate sections, drops blank-label/no-data rows, de-dupes labels,
   collapses whitespace. Header cards equal height, centred, no clip.
   Tests +compareNormalizeMergesAndDropsJunk. See RELEASE_NOTES_v1.4.4.md.
+
+## v1.4.5 (2026-12-24)
+- UAE price fetch fix: latest Android flagships added to Phones
+  (OnePlus 15, Xiaomi 17, Vivo X300 Pro, Oppo Find X9 Pro, iQOO 15,
+  Honor Magic8 Pro, Realme GT8 Pro); matching rebuilt for real store
+  titles (RAM size no longer misread as storage, Fold7/Fold 7 and
+  Pro+/Pro Plus spellings, wrong-variant/accessory/refurbished
+  rejected, price sanity band); multiple query variants, noon API
+  pinned UAE/AED (x-mp-country/x-locale), noon search-page + WebView
+  fallbacks with scroll/long poll/blocked detection; all list phones
+  auto-fetch (was top 24), unavailable retries after 30 min (was
+  session negative-cache); per-store Price check debug line in phone
+  detail. See RELEASE_NOTES_v1.4.5.md.
