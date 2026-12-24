@@ -24,8 +24,8 @@ android {
         targetSdk = 35
         // arm64 phones + x86_64 emulators (LDPlayer): sherpa-onnx voice libs
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
-        versionCode = 12
-        versionName = "1.4.4"
+        versionCode = 13
+        versionName = "1.4.5"
     }
     signingConfigs {
         if (hasReleaseKeystore) {
