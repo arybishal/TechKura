@@ -41,7 +41,7 @@ object CompareSpec {
                 val v = it.groupValues[1].toDouble()
                 if (it.groupValues[2] == "TB") v * 1024 else v
             }
-        return listOf(
+        return normalize(listOf(
             Section("Scores", listOf(
                 row("Overall score", scoreText(a.score), scoreText(b.score), scoreWinner(a.score, b.score)),
                 row("Camera score", scoreText(a.cameraScore), scoreText(b.cameraScore), scoreWinner(a.cameraScore, b.cameraScore)),
@@ -149,11 +149,51 @@ object CompareSpec {
                             ?.groupValues?.get(1)?.replace(",", "")?.toDoubleOrNull(),
                     )),
             )),
-        )
+        ))
+    }
+
+
+    private fun clean(v: String): String =
+        v.replace(Regex("\\s+"), " ").trim().ifBlank { "\u2014" }
+
+    /**
+     * Data hygiene for the grid (v1.4.4): merge sections that share a
+     * title (parser duplicates), drop rows with no label or no data on
+     * either side, de-duplicate repeated labels inside a section
+     * (keeping the first row that has real data), collapse stray
+     * whitespace/newlines in values, drop empty sections.
+     */
+    fun normalize(sections: List<Section>): List<Section> {
+        val titles = LinkedHashMap<String, String>()
+        val merged = LinkedHashMap<String, MutableList<Row>>()
+        for (s in sections) {
+            val title = s.title.replace(Regex("\\s+"), " ").trim()
+            if (title.isBlank()) continue
+            titles.putIfAbsent(title.lowercase(), title)
+            merged.getOrPut(title.lowercase()) { mutableListOf() } += s.rows
+        }
+        return merged.entries.mapNotNull { (key, rows) ->
+            val byLabel = LinkedHashMap<String, Row>()
+            for (r in rows) {
+                val label = r.label.replace(Regex("\\s+"), " ").trim()
+                val va = clean(r.va); val vb = clean(r.vb)
+                if (label.isBlank()) continue
+                if (va == "\u2014" && vb == "\u2014") continue
+                val row = Row(label, va, vb, r.winner)
+                val prev = byLabel[label.lowercase()]
+                if (prev == null ||
+                    (prev.va == "\u2014" && prev.vb == "\u2014")) {
+                    byLabel[label.lowercase()] = row
+                }
+            }
+            if (byLabel.isEmpty()) null
+            else Section(titles[key] ?: key,
+                byLabel.values.toList())
+        }
     }
 
     /** Rows where the two phones actually differ (for Differences-only view). */
     fun differences(sections: List<Section>): List<Section> =
-        sections.map { s -> s.copy(rows = s.rows.filter { it.va != it.vb }) }
+        normalize(sections).map { s -> s.copy(rows = s.rows.filter { it.va != it.vb }) }
             .filter { it.rows.isNotEmpty() }
 }
