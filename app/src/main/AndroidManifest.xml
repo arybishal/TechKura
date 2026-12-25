@@ -31,9 +31,6 @@
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/file_paths" />
         </provider>
         <receiver
-            android:name=".ui.PriceCheckReceiver"
-            android:exported="false" />
-        <receiver
             android:name=".ui.NewsCheckReceiver"
             android:exported="false" />
         <receiver
