@@ -19,7 +19,7 @@ import com.arybishal.techkura.data.AlertItem
 import com.arybishal.techkura.data.NewsNotify
 import com.arybishal.techkura.data.OfflinePrefetch
 import com.arybishal.techkura.data.Prefs
-import com.arybishal.techkura.data.PriceWatch
+import com.arybishal.techkura.data.LaunchFeed
 import java.util.Calendar
 import kotlin.concurrent.thread
 
@@ -37,10 +37,10 @@ object Notify {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
         manager.createNotificationChannel(
             NotificationChannel(CHANNEL, "TechKura alerts", NotificationManager.IMPORTANCE_DEFAULT)
-                .apply { description = "Price changes, AI launches and app updates" }
+                .apply { description = "Tech and AI news, phone launches and app updates" }
         )
         val open = when (alert.type) {
-            "price" -> "mydevices"
+            "launch" -> "notifications"
             "update" -> "settings"
             "news", "ai" -> "article"
             else -> "notifications"
@@ -67,23 +67,6 @@ object Notify {
         } catch (_: SecurityException) { }
     }
 
-    /** Periodic background price check (~every 6h) via AlarmManager. */
-    fun schedulePriceChecks(context: Context) {
-        val alarm = context.getSystemService(AlarmManager::class.java) ?: return
-        val intent = Intent(context, PriceCheckReceiver::class.java)
-        val pending = PendingIntent.getBroadcast(
-            context, 4242, intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-        try {
-            alarm.setInexactRepeating(
-                AlarmManager.ELAPSED_REALTIME_WAKEUP,
-                SystemClock.elapsedRealtime() + 6L * 3600 * 1000,
-                6L * 3600 * 1000,
-                pending,
-            )
-        } catch (_: Exception) { }
-    }
 
     /** Periodic latest-news check (user choice 2h/3h/off) via AlarmManager. */
     fun scheduleNewsChecks(context: Context) {
@@ -127,6 +110,7 @@ fun runNewsCheck(context: Context, force: Boolean = false): List<AlertItem> {
         return emptyList()
     }
     val items = OfflinePrefetch.fetchAndCacheNews(prefs)
+    try { LaunchFeed.refresh(prefs) } catch (_: Exception) { }
     OfflinePrefetch.prefetchBodiesAndImages(prefs, items)
     prefs.lastNewsNotifyCheck = now
     val seen = prefs.notifiedNewsIds()
@@ -160,91 +144,8 @@ class NewsCheckReceiver : BroadcastReceiver() {
     }
 }
 
-/**
- * Shared price-check run (app open + background alarm): re-checks every
- * My Devices phone on noon.com + amazon.ae only, records exact-price
- * history per store, alerts on notable drops/rises. Unavailable checks
- * keep the last known real price — never an estimate.
- * Blocking network work — call off-main.
- */
-fun runPriceChecks(context: Context, force: Boolean = false): List<AlertItem> {
-    val prefs = Prefs(context)
-    val devices = prefs.myDevices()
-    if (devices.isEmpty()) return emptyList()
-    val now = System.currentTimeMillis()
-    if (!force && now - prefs.lastPriceCheck < 3600_000L) return emptyList()
-    prefs.lastPriceCheck = now
-    val updated = mutableListOf<com.arybishal.techkura.data.MyDevice>()
-    val alerts = mutableListOf<AlertItem>()
-    val offersCache = prefs.storeOffers().toMutableMap()
-    for (device in devices) {
-        val points = try {
-            // Plain routes + hidden-WebView fallback (amazon.ae
-            // bot-blocks plain HTTP). Blocking here is fine: this
-            // runs off-main and WebView work hops to the main looper.
-            PriceWatch.pointsFrom(kotlinx.coroutines.runBlocking {
-                com.arybishal.techkura.data.WebPriceFetcher
-                    .fetchOffers(context.applicationContext, device.phone).offers
-            })
-        } catch (_: Exception) { emptyList() }
-        var current = device.copy(lastCheckedAt = now)
-        if (points.isNotEmpty()) {
-            offersCache[device.phone.id] = points.map { point ->
-                com.arybishal.techkura.data.StoreOffer(
-                    point.source, point.title, point.amount.toDouble(),
-                    point.url, point.checkedAt)
-            }
-        }
-        for (point in points) {
-            val previous = current.latestFor(point.source)
-            current = PriceWatch.addPoint(current, point)
-            if (previous != null && previous.amount > 0) {
-                val change = PriceWatch.detectChange(previous.amount, point.amount)
-                if (change.direction != PriceWatch.Direction.SAME) {
-                    val dropped = change.direction == PriceWatch.Direction.DROPPED
-                    alerts += AlertItem(
-                        id = "price-${device.phone.id}-${point.source}-$now",
-                        key = "price:${device.phone.id}:${point.source}:${point.amount}:$now",
-                        type = "price",
-                        title = if (dropped) "Price dropped: ${device.phone.name}"
-                            else "Price increased: ${device.phone.name}",
-                        body = "Now AED ${"%,d".format(point.amount)} on ${point.source} " +
-                            "(was AED ${"%,d".format(previous.amount)}, " +
-                            "${"%.1f".format(change.percent)}% " +
-                            "${if (dropped) "down" else "up"}).",
-                        createdAt = now,
-                        targetId = device.phone.id,
-                    )
-                }
-            }
-        }
-        updated += current
-    }
-    prefs.saveMyDevices(updated)
-    prefs.saveStoreOffers(offersCache)
-    val newAlerts = if (alerts.isEmpty()) emptyList() else prefs.addAlerts(alerts)
-    if (prefs.notifyPrice) newAlerts.forEach { Notify.post(context, it) }
-    return newAlerts
-}
-
-class PriceCheckReceiver : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent?) {
-        val pending = goAsync()
-        thread {
-            try {
-                runPriceChecks(context.applicationContext, force = true)
-                Notify.schedulePriceChecks(context.applicationContext)
-            } catch (_: Exception) {
-            } finally {
-                pending.finish()
-            }
-        }
-    }
-}
-
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
-        Notify.schedulePriceChecks(context.applicationContext)
         Notify.scheduleNewsChecks(context.applicationContext)
     }
 }

@@ -14,195 +14,138 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.arybishal.techkura.data.*
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import com.arybishal.techkura.data.LaunchFeed
+import com.arybishal.techkura.data.NewsItem
 
 /**
- * Upcoming launches (10-15 devices, rumored features labelled) and
- * recently launched in China. Curated snapshot + live rumour
- * headlines from the news feed; tap opens detail/spec/compare.
+ * Live launch sections (v2.0.0): built automatically from fetched
+ * launch/rumour news (LaunchFeed), grouped by device, source + date
+ * on every card, tap opens the full article. No hardcoded device
+ * list — a phone leaves Upcoming by itself once launch news lands.
  */
 
 @Composable
 fun UpcomingLaunchesSection(state: AppState) {
-    val upcoming = remember { PhoneData.enriched.filter { it.upcoming } }
-    SectionHeader("Upcoming Launches · ${upcoming.size} devices")
-    Text("Rumored features — not confirmed · curated ${LaunchData.CURATED_DATE}",
-        style = MaterialTheme.typography.bodySmall, color = TK.Muted,
-        modifier = Modifier.padding(horizontal = 16.dp))
-    Spacer(Modifier.height(8.dp))
-    LazyRow(contentPadding = PaddingValues(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        items(upcoming, key = { it.id }) { phone ->
-            Column(Modifier.width(230.dp).clip(RoundedCornerShape(10.dp))
-                .background(Color.White)
-                .clickable { state.push(Overlay.PhoneDetail(phone.id)) }
-                .padding(14.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(phone.brand.uppercase(),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = TK.Muted, modifier = Modifier.weight(1f))
-                    Box(Modifier.clip(RoundedCornerShape(4.dp)).background(TK.Red)
-                        .padding(horizontal = 6.dp, vertical = 2.dp)) {
-                        Text("RUMORED", color = Color.White,
-                            style = MaterialTheme.typography.labelSmall)
-                    }
-                }
-                Spacer(Modifier.height(6.dp))
-                EllipsisText(phone.name, MaterialTheme.typography.titleMedium, 1)
-                Text(phone.expected, style = MaterialTheme.typography.bodySmall,
-                    color = TK.Red, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(6.dp))
-                LaunchData.rumoredFor(phone).take(3).forEach { line ->
-                    EllipsisText("• ${line.removePrefix("Rumored: ")}",
-                        MaterialTheme.typography.bodySmall, 2, TK.Muted)
-                    Spacer(Modifier.height(2.dp))
-                }
-                Spacer(Modifier.height(4.dp))
-                Text("Specs + compare ›", color = TK.Navy,
-                    style = MaterialTheme.typography.labelMedium)
-            }
-        }
-    }
-    // Live rumour headlines from the fetched news feed.
-    val rumourNews = remember(state.news) {
-        state.news.filter { item ->
-            val t = item.title.lowercase()
-            listOf("leak", "rumor", "rumour", "upcoming", "launch date",
-                "expected to launch", "tipped").any { it in t }
-        }.take(3)
-    }
-    if (rumourNews.isNotEmpty()) {
-        Spacer(Modifier.height(6.dp))
-        Column(Modifier.background(Color.White)) {
-            rumourNews.forEach { item ->
-                Row(Modifier.fillMaxWidth()
-                    .clickable { state.push(Overlay.Article(item)) }
-                    .padding(horizontal = 16.dp, vertical = 10.dp)) {
-                    Column(Modifier.weight(1f)) {
-                        EllipsisText(item.title,
-                            MaterialTheme.typography.bodyMedium, 2)
-                        Text("${item.sourceName} · ${timeAgo(item.publishedAt)}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = TK.Muted)
-                    }
-                    Text("Read article ›", color = TK.Red, style = MaterialTheme.typography.labelMedium)
-                }
-                Hairline()
-            }
-        }
-    }
-}
-
-@Composable
-fun ChinaLaunchesSection(state: AppState) {
-    var selected by remember { mutableStateOf<ChinaLaunch?>(null) }
-    SectionHeader("Recently Launched in China")
-    Text("China launch price in CNY · global availability as noted · " +
-        "curated ${LaunchData.CURATED_DATE}",
-        style = MaterialTheme.typography.bodySmall, color = TK.Muted,
-        modifier = Modifier.padding(horizontal = 16.dp))
-    Spacer(Modifier.height(8.dp))
-    LazyRow(contentPadding = PaddingValues(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        items(LaunchData.chinaRecent, key = { it.name }) { launch ->
-            Column(Modifier.width(230.dp).clip(RoundedCornerShape(10.dp))
-                .background(Color.White)
-                .clickable { selected = launch }
-                .padding(14.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(launch.brand.uppercase(),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = TK.Muted, modifier = Modifier.weight(1f))
-                    Box(Modifier.clip(RoundedCornerShape(4.dp)).background(TK.Navy)
-                        .padding(horizontal = 6.dp, vertical = 2.dp)) {
-                        Text("CHINA", color = Color.White,
-                            style = MaterialTheme.typography.labelSmall)
-                    }
-                }
-                Spacer(Modifier.height(6.dp))
-                EllipsisText(launch.name, MaterialTheme.typography.titleMedium, 1)
-                Text(launch.launched, style = MaterialTheme.typography.bodySmall,
-                    color = TK.Muted)
-                Spacer(Modifier.height(6.dp))
-                EllipsisText(launch.keySpecs,
-                    MaterialTheme.typography.bodySmall, 3, TK.Muted)
-                Spacer(Modifier.height(6.dp))
-                if (launch.chinaPriceCny != null) {
-                    Text("¥${"%,d".format(launch.chinaPriceCny)} in China",
-                        color = TK.Red, fontWeight = FontWeight.ExtraBold,
-                        style = MaterialTheme.typography.titleSmall)
-                }
-                EllipsisText(launch.globalNote,
-                    MaterialTheme.typography.bodySmall, 2, TK.Muted)
-            }
-        }
-    }
-    selected?.let { launch ->
-        ChinaLaunchDialog(state, launch) { selected = null }
-    }
-}
-
-@Composable
-private fun ChinaLaunchDialog(
-    state: AppState, launch: ChinaLaunch, onDismiss: () -> Unit,
-) {
-    var fetching by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
-    val scope = rememberCoroutineScope()
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(launch.name) },
-        text = {
-            Column {
-                Text(launch.launched, color = TK.Muted,
-                    style = MaterialTheme.typography.bodySmall)
-                Spacer(Modifier.height(8.dp))
-                Text(launch.keySpecs, style = MaterialTheme.typography.bodyMedium)
-                Spacer(Modifier.height(8.dp))
-                if (launch.chinaPriceCny != null) {
-                    Text("China launch price: ¥${"%,d".format(launch.chinaPriceCny)}",
-                        color = TK.Red, fontWeight = FontWeight.ExtraBold)
-                    Text("Exact UAE price appears in the app only when " +
-                        "noon / Amazon.ae lists it.",
-                        style = MaterialTheme.typography.bodySmall, color = TK.Muted)
-                    Spacer(Modifier.height(8.dp))
-                }
-                Text(launch.globalNote, style = MaterialTheme.typography.bodyMedium)
-                error?.let {
-                    Spacer(Modifier.height(8.dp))
-                    Text(it, color = TK.Red,
-                        style = MaterialTheme.typography.bodySmall)
-                }
-            }
-        },
-        confirmButton = {
-            Button(onClick = {
-                fetching = true; error = null
-                scope.launch {
-                    val phone = withContext(Dispatchers.IO) {
-                        WebPhone.fetch(launch.name)
-                    }
-                    fetching = false
-                    if (phone != null) {
-                        state.rememberWebPhone(phone)
-                        onDismiss()
-                        state.push(Overlay.PhoneDetail(phone.id))
-                    } else {
-                        error = "Couldn't fetch full specs right now. " +
-                            "Check internet and try again."
-                    }
-                }
-            }, enabled = !fetching,
-                colors = ButtonDefaults.buttonColors(containerColor = TK.Navy)) {
-                Text(if (fetching) "Fetching…" else "Full specs + compare")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Close", color = TK.Muted) }
-        },
-        containerColor = Color.White,
+    LaunchGroupSection(
+        state = state,
+        title = "Upcoming Launches · Live",
+        groups = LaunchFeed.upcoming(state.launchGroups),
+        badge = "UPCOMING",
+        emptyText = "Searching live launch news… upcoming phones will " +
+            "appear here automatically as leaks and teasers are reported.",
     )
+}
+
+@Composable
+fun RecentlyLaunchedSection(state: AppState) {
+    LaunchGroupSection(
+        state = state,
+        title = "Recently Launched · Live",
+        groups = LaunchFeed.launched(state.launchGroups),
+        badge = "LAUNCHED",
+        emptyText = "Searching live launch news… newly launched phones " +
+            "will appear here automatically.",
+    )
+}
+
+@Composable
+private fun LaunchGroupSection(
+    state: AppState,
+    title: String,
+    groups: List<LaunchFeed.LaunchGroup>,
+    badge: String,
+    emptyText: String,
+) {
+    SectionHeader(title)
+    val updated = state.prefs.lastLaunchRefresh
+    Text(
+        "Auto-found from live tech news" +
+            if (updated > 0) " · updated ${timeAgo(updated)}" else " · updating…",
+        style = MaterialTheme.typography.bodySmall, color = TK.Muted,
+        modifier = Modifier.padding(horizontal = 16.dp),
+    )
+    Spacer(Modifier.height(10.dp))
+    if (groups.isEmpty()) {
+        Text(
+            emptyText, color = TK.Muted,
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.padding(horizontal = 16.dp),
+        )
+        return
+    }
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        items(groups.take(14), key = { it.device + it.kind }) { group ->
+            LaunchGroupCard(state, group, badge)
+        }
+    }
+}
+
+@Composable
+private fun LaunchGroupCard(
+    state: AppState,
+    group: LaunchFeed.LaunchGroup,
+    badge: String,
+) {
+    val latest = group.latest
+    Column(
+        Modifier.width(240.dp).clip(RoundedCornerShape(10.dp))
+            .background(Color.White)
+            .clickable { state.push(Overlay.Article(latest)) }
+            .padding(14.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier.clip(RoundedCornerShape(4.dp))
+                    .background(if (badge == "LAUNCHED") TK.Green else TK.Red)
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+            ) {
+                Text(badge, color = Color.White,
+                    style = MaterialTheme.typography.labelSmall)
+            }
+            Spacer(Modifier.width(8.dp))
+            Text(
+                "${group.stories.size} ${if (group.stories.size == 1) "story" else "stories"}",
+                style = MaterialTheme.typography.labelSmall, color = TK.Muted,
+            )
+        }
+        Spacer(Modifier.height(10.dp))
+        if (latest.imageUrl != null) {
+            NetImage(latest.imageUrl,
+                Modifier.fillMaxWidth().height(110.dp).clip(RoundedCornerShape(8.dp)))
+            Spacer(Modifier.height(10.dp))
+        }
+        EllipsisText(group.device, MaterialTheme.typography.titleMedium, 2)
+        Spacer(Modifier.height(4.dp))
+        EllipsisText(latest.title, MaterialTheme.typography.bodySmall, 3, TK.Muted)
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "${latest.sourceName} · ${timeAgo(latest.publishedAt)}",
+            style = MaterialTheme.typography.bodySmall, color = TK.Navy,
+            fontWeight = FontWeight.Bold,
+        )
+        Spacer(Modifier.height(8.dp))
+        Box(
+            Modifier.clip(RoundedCornerShape(16.dp)).background(TK.Navy)
+                .clickable { state.push(Overlay.Article(latest)) }
+                .padding(horizontal = 14.dp, vertical = 7.dp),
+        ) {
+            Text("Read article ›", color = Color.White,
+                style = MaterialTheme.typography.labelMedium)
+        }
+        group.stories.drop(1).take(2).forEach { story: NewsItem ->
+            Spacer(Modifier.height(8.dp))
+            Hairline()
+            Spacer(Modifier.height(8.dp))
+            Column(Modifier.clickable { state.push(Overlay.Article(story)) }) {
+                EllipsisText(story.title, MaterialTheme.typography.bodySmall, 2)
+                Text(
+                    "${story.sourceName} · ${timeAgo(story.publishedAt)}",
+                    style = MaterialTheme.typography.labelSmall, color = TK.Muted,
+                )
+            }
+        }
+    }
 }
