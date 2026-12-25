@@ -25,23 +25,16 @@ data class UpdateInfo(val versionName: String, val features: List<String>, val a
 object Updater {
     const val MANIFEST_URL = "https://api.github.com/repos/arybishal/TechKura/releases/latest"
 
-    val recentFeatures = listOf(        "UAE prices fixed: latest Android phones added, noon/Amazon.ae matching rebuilt (v1.4.5)",        "Price check status in phone detail: found / no match / blocked per store",
-        "Compare table fixed: proper 3-column grid, values no longer run together (v1.4.4)",
-        "Compare sections de-duplicated, blank rows removed, header cards aligned",
-        "Voice pack extraction fixed for real: missing helper libraries now linked into the app (v1.4.3)",
-        "Voice download crash fixed: pack installs, auto-selects, no app close (v1.4.2)", "Voice download resumes if interrupted; errors shown in Voices, never crash",
-        "Voice select fixed: tap card or Use this voice, download auto-selects, selection saved (v1.4.1)", "Listen button fixed: full width, one line, no clipping; selected voice shown", "Listen to news: 3 voices to sample and pick — Google Indian English, Kokoro offline, Piper offline (v1.4.0)",         "Reader Listen button: play/pause/stop, speed 0.75x-1.5x, paragraph highlight, works offline",                           
-        "Voice packs download in app (Kokoro ~334 MB, Piper ~64 MB) with progress and delete; then fully offline",
-        "Read article button on every news card (Home, News, AI, search, rumours)",
-        "Full articles fixed: original page fetched, complete text/headings/images (v1.3.1)",
-        "Refresh price button force-checks noon + Amazon.ae online when price unavailable", "Copy any news: long-press to select headline/body text, Copy button in reader", "Exact prices only from noon.com and Amazon.ae, auto-fetched for the phones list",
-        "Upcoming Launches 14 devices + Recently Launched in China 13 devices", "Offline raised: 300 tech + 300 AI stories with full text and images",
-        
-        
-        
-        
-        
-        
+    val recentFeatures = listOf(
+        "v2.0.0: pricing removed completely — TechKura is now Home, News and AI only",
+        "Phones and Compare tabs removed — fully news and blogs focused",
+        "Upcoming Launches are automatic: live tech news searched for leaks, rumours and teasers, grouped by phone",
+        "Recently Launched is automatic too — no outdated coming-soon list ever",
+        "AI tab now pulls 21 verified AI sources: OpenAI, DeepMind, Hugging Face, Wired AI, MarkTechPost, Unite.AI, Synced and more",
+        "Full articles fixed: stronger extraction plus AMP fallback, stories open complete instead of summaries",
+        "Listen to news: 3 voices — Google Indian English, Kokoro offline, Piper offline",
+        "Offline 300 tech + 300 AI full articles with images, copyable text",
+        "Latest-news notifications every 2h/3h with quiet hours"
     )
 
     suspend fun check(): UpdateInfo? = withContext(Dispatchers.IO) {
