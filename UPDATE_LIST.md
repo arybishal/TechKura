@@ -125,3 +125,16 @@
   auto-fetch (was top 24), unavailable retries after 30 min (was
   session negative-cache); per-store Price check debug line in phone
   detail. See RELEASE_NOTES_v1.4.5.md.
+
+## v2.0.0 (2026-12-25)
+- Major modify at user order: pricing system removed entirely
+  (store fetch, price rows/refresh, My Devices price watch, deals/
+  EMI/customs/currency, country/currency picker, price alerts).
+  Blogs/news only. Upcoming + Recently Launched are now automated
+  from live launch news (Google News search RSS + cached tech feeds,
+  keyword classification, device-name extraction, grouped by phone,
+  source+date, cached offline with last-updated, refreshed on open
+  and with the 2h/3h news check). Hardcoded stale upcoming/China
+  lists deleted; phones refreshed with verified 2026 flagships.
+  Onboarding/Settings topics replace country. Saved phones replace
+  My Devices. See RELEASE_NOTES_v2.0.0.md.
