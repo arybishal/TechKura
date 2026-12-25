@@ -17,7 +17,6 @@ class MainActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
         )
         // Non-essential startup work must never block/crash launch.
-        try { Notify.schedulePriceChecks(this) } catch (_: Exception) { }
         try { Notify.scheduleNewsChecks(this) } catch (_: Exception) { }
         val open = intent?.getStringExtra("open") ?: ""
         val articleId = intent?.getStringExtra("articleId") ?: ""
