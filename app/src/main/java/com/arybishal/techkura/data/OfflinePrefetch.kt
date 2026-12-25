@@ -73,9 +73,8 @@ object OfflinePrefetch {
         try {
             val bodyFutures = bodyTodo.map { item ->
                 pool.submit<Pair<String, String>?> {
-                    val html = Net.get(item.link, 20000) ?: return@submit null
                     val paras = try {
-                        ArticleExtract.extract(html).paragraphs
+                        ArticleExtract.fetchFull(item.link)?.paragraphs ?: emptyList()
                     } catch (_: Exception) { emptyList() }
                     if (paras.isEmpty()) null
                     else item.id to paras.joinToString("\n\n")

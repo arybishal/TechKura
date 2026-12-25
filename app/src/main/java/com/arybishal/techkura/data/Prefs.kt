@@ -12,13 +12,26 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("onboarded", false)
         set(v) = sp.edit().putBoolean("onboarded", v).apply()
 
-    var countryCode: String
-        get() = sp.getString("country", "AE") ?: "AE"
-        set(v) = sp.edit().putString("country", v).apply()
 
     var autoCheckUpdate: Boolean
         get() = sp.getBoolean("auto_update", true)
         set(v) = sp.edit().putBoolean("auto_update", v).apply()
+
+    /** Onboarding topic picks (v2.0.0, replaces country picker). */
+    var interests: Set<String>
+        get() = stringSet("interests")
+        set(v) = sp.edit().putStringSet("interests", v).apply()
+
+    var lastLaunchRefresh: Long
+        get() = sp.getLong("launch_refresh", 0)
+        set(v) = sp.edit().putLong("launch_refresh", v).apply()
+
+    fun cachedLaunchGroups(): List<LaunchFeed.LaunchGroup> =
+        LaunchFeed.decode(readFile("launch_groups.tsv"))
+
+    fun saveLaunchGroups(groups: List<LaunchFeed.LaunchGroup>) {
+        writeFile("launch_groups.tsv", LaunchFeed.encode(groups))
+    }
 
     var lastNewsRefresh: Long
         get() = sp.getLong("news_refresh", 0)
@@ -34,12 +47,6 @@ class Prefs(context: Context) {
         sp.edit().putStringSet("saved_articles", s).apply(); return now
     }
 
-    fun watchlist(): Set<String> = stringSet("watchlist")
-    fun toggleWatch(id: String): Boolean {
-        val s = stringSet("watchlist")
-        val now = if (id in s) { s.remove(id); false } else { s.add(id); true }
-        sp.edit().putStringSet("watchlist", s).apply(); return now
-    }
 
     // ---- Offline news cache (files, capped + pruned by NewsStore rules) ----
 
@@ -138,49 +145,8 @@ class Prefs(context: Context) {
 
     // ---- Web-fetched phones + saved comparisons (offline snapshots) ----
 
-    fun webPhones(): List<Phone> = ComparisonStore.decodePhones(readFile("web_phones.json"))
 
-    fun saveWebPhone(phone: Phone) {
-        val all = (listOf(phone) + webPhones().filterNot { it.id == phone.id })
-            .take(ComparisonStore.MAX_SAVED)
-        writeFile("web_phones.json", ComparisonStore.encodePhones(all))
-    }
 
-    fun savedComparisons(): List<SavedComparison> =
-        ComparisonStore.decode(readFile("saved_comparisons.json"))
-
-    fun saveComparison(c: SavedComparison): List<SavedComparison> {
-        val updated = ComparisonStore.add(savedComparisons(), c)
-        writeFile("saved_comparisons.json", ComparisonStore.encode(updated))
-        return updated
-    }
-
-    fun deleteComparison(id: String): List<SavedComparison> {
-        val updated = savedComparisons().filterNot { it.id == id }
-        writeFile("saved_comparisons.json", ComparisonStore.encode(updated))
-        return updated
-    }
-
-    // ---- My Devices price watch + notifications inbox ----
-
-    // ---- Exact noon / Amazon.ae offers cache (last known real prices) ----
-
-    fun storeOffers(): Map<String, List<StoreOffer>> =
-        StorePrice.decodeOffers(readFile("store_offers.json"))
-
-    fun saveStoreOffers(map: Map<String, List<StoreOffer>>) {
-        writeFile("store_offers.json", StorePrice.encodeOffers(map))
-    }
-
-    fun myDevices(): List<MyDevice> = PriceWatch.decode(readFile("my_devices.json"))
-
-    fun saveMyDevices(list: List<MyDevice>) {
-        writeFile("my_devices.json", PriceWatch.encode(list))
-    }
-
-    var lastPriceCheck: Long
-        get() = sp.getLong("price_check", 0)
-        set(v) = sp.edit().putLong("price_check", v).apply()
 
     fun alerts(): List<AlertItem> =
         Alerts.prune(Alerts.decode(readFile("alerts.json")), System.currentTimeMillis())
@@ -199,9 +165,6 @@ class Prefs(context: Context) {
         return merged.filter { it.key !in oldKeys }
     }
 
-    var notifyPrice: Boolean
-        get() = sp.getBoolean("notify_price", true)
-        set(v) = sp.edit().putBoolean("notify_price", v).apply()
     var notifyAi: Boolean
         get() = sp.getBoolean("notify_ai", true)
         set(v) = sp.edit().putBoolean("notify_ai", v).apply()

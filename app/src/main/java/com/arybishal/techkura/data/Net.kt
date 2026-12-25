@@ -107,13 +107,25 @@ object ArticleExtract {
     }
 
     /** Below this a body is a summary, not the full article. */
-    const val FULL_MIN_CHARS = 2500
+    const val FULL_MIN_CHARS = 1200
 
     fun extract(html: String): Result {
         val ogImage = Regex("<meta[^>]*property=\"og:image\"[^>]*content=\"([^\"]+)\"").find(html)?.groupValues?.get(1)
             ?: Regex("<meta[^>]*content=\"([^\"]+)\"[^>]*property=\"og:image\"").find(html)?.groupValues?.get(1)
         val fromJsonLd = jsonLdBody(html)
-        val fromDom = domBlocks(html)
+        var fromDom = domBlocks(html)
+        // Many modern sites (Verge/GSMArena-style) put article text in
+        // plain <div>s, and Next.js sites ship it inside JSON. If the
+        // paragraph route found little, harvest those too.
+        if (fromDom.sumOf { it.length } < FULL_MIN_CHARS) {
+            val divs = divTextBlocks(html)
+            if (divs.sumOf { it.length } > fromDom.sumOf { it.length }) fromDom = divs
+        }
+        if (fromDom.sumOf { it.length } < FULL_MIN_CHARS &&
+            fromJsonLd.sumOf { it.length } < FULL_MIN_CHARS) {
+            val json = jsonTextBlocks(html)
+            if (json.sumOf { it.length } > fromDom.sumOf { it.length }) fromDom = json
+        }
         // Whichever route found more real text wins; DOM keeps images.
         val paras = when {
             fromJsonLd.sumOf { it.length } > fromDom.sumOf { it.length } * 1.2 &&
@@ -186,6 +198,60 @@ object ArticleExtract {
             .sumOf { Rss.htmlToText(it.groupValues[1]).length }
         val best = candidates.maxByOrNull { score(it) }
         return if (best != null && score(best) > 400) best else s
+    }
+
+    /** Fetch the full article, trying the AMP version when the normal
+     *  page extracts short (paywalls/JS shells). Blocking; IO thread. */
+    fun fetchFull(link: String): Result? {
+        var best: Result? = null
+        val urls = mutableListOf(link)
+        for (url in urls) {
+            val html = Net.get(url, 20000) ?: continue
+            val res = try { extract(html) } catch (_: Exception) { null } ?: continue
+            if (best == null || res.charCount > best!!.charCount) best = res
+            if (res.charCount >= FULL_MIN_CHARS) return res
+            if (url == link) {
+                Regex("<link[^>]*rel=\"amphtml\"[^>]*href=\"([^\"]+)\"")
+                    .find(html)?.groupValues?.get(1)?.let { urls += Rss.decodeEntities(it) }
+                val base = link.substringBefore("?").trimEnd('/')
+                urls += "$base/amp"
+                urls += "$base?output=1"
+            }
+        }
+        return best
+    }
+
+    /** Long text blocks inside plain divs (no <p> markup). */
+    private fun divTextBlocks(html: String): List<String> {
+        var s = html.replace(
+            Regex("(?is)<(script|style|noscript|nav|header|footer|aside|form|iframe|svg)[^>]*>.*?</\\1>"), " ")
+        val out = mutableListOf<String>()
+        for (m in Regex("(?is)<div[^>]*>([^<]{80,})</div>").findAll(s)) {
+            val t = Rss.htmlToText(m.groupValues[1]).replace(Regex("\\s+"), " ").trim()
+            if (t.length >= 80 && !junk(t) && out.none { it.contains(t) || t.contains(it) }) out += t
+        }
+        return out.take(120)
+    }
+
+    /** Long prose strings embedded in page JSON (__NEXT_DATA__ etc.). */
+    private fun jsonTextBlocks(html: String): List<String> {
+        val out = mutableListOf<String>()
+        val re = Regex("\"((?:[^\"\\\\]|\\\\.){120,})\"")
+        for (m in re.findAll(html)) {
+            var t = m.groupValues[1]
+                .replace("\\n", "\n").replace("\\\"", "\"")
+                .replace("\\\\/", "/").replace("\\\\", "\\")
+            t = Rss.htmlToText(t).replace(Regex("[ \\t]+"), " ").trim()
+            val words = t.split(" ").size
+            if (words < 25 || junk(t)) continue
+            if (t.count { it == ' ' } < t.length / 12) continue // code/ids
+            for (para in t.split(Regex("\n{2,}"))) {
+                val pp = para.replace("\n", " ").trim()
+                if (pp.length >= 60 && out.none { it.contains(pp) || pp.contains(it) }) out += pp
+            }
+            if (out.sumOf { it.length } > 30000) break
+        }
+        return out.take(160)
     }
 
     private fun junk(t: String): Boolean {

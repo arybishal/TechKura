@@ -7,7 +7,7 @@ import org.json.JSONObject
 data class AlertItem(
     val id: String,
     val key: String,
-    val type: String, // price | update | ai | phone
+    val type: String, // update | ai | news | launch
     val title: String,
     val body: String,
     val createdAt: Long,
