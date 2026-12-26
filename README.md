@@ -3,10 +3,14 @@
 Tech news and blogs, AI updates and live phone launches. No pricing, no Phones/Compare tabs (removed in v2.0.0).
 Package `com.arybishal.techkura`. Download the latest APK from
 [GitHub Releases](https://github.com/arybishal/TechKura/releases).
-Design lock: Prototype A Light Editorial (white/grey, light masthead since v1.2.0, red accent).
+Design: light/white editorial + iPhone Liquid Glass (v2.2.0, LiquidGlassKit):
+floating glass dock + masthead (real backdrop blur/lens, crash-safe topology,
+max two real-blur surfaces), glass cards/chips/search/Listen/dialogs/update
+sheet in translucent tint, blue accent, red logo only. Settings glass
+on/off + intensity; Android <12 translucent fallback.
 Logo lock: Red 3 (red, white K in smartphone outline + spark).
 
-## Features (v2.1.0)
+## Features (v2.2.0)
 - News & blogs only — pricing removed completely in v2.0.0 (no store
   prices, price watch, deals, calculators or country picker).
 - Automated phone launches: Upcoming + Recently Launched are built
@@ -49,7 +53,9 @@ from live headlines (rumours labelled by their source headlines, never
 presented as confirmed).
 
 ## Build
-JDK 17 + Android SDK 35 + Gradle 8.9, offline cache:
+JDK 17 + Android SDK 37.2 + AGP 9.1.1 + Kotlin 2.4.10 + Gradle 9.3.1,
+offline cache (Backdrop 2.0.2 + Shapes 1.2.1 AARs vendored in app/libs,
+Apache-2.0, from Maven Central — mirror has no kyant artifacts):
 ```
 # NOTE: Gradle daemon IPC dies in this VM; run GradleMain in-process with JVM
 # opts exactly matching org.gradle.jvmargs, plus the file-mirror init script
@@ -65,8 +71,8 @@ export ANDROID_HOME=~/workspace/toolchains/android-sdk
   --add-opens=java.base/java.nio.charset=ALL-UNNAMED --add-opens=java.base/java.net=ALL-UNNAMED \
   --add-opens=java.base/java.util.concurrent.atomic=ALL-UNNAMED \
   -Dfile.encoding=US-ASCII -Duser.country=US -Duser.language=en -Dorg.gradle.appname=gradle \
-  -javaagent:$HOME/workspace/toolchains/gradle-8.9/lib/agents/gradle-instrumentation-agent-8.9.jar \
-  -classpath $HOME/workspace/toolchains/gradle-8.9/lib/gradle-gradle-cli-main-8.9.jar \
+  -javaagent:$HOME/workspace/toolchains/gradle-9.3.1/lib/agents/gradle-instrumentation-agent-9.3.1.jar \
+  -classpath $HOME/workspace/toolchains/gradle-9.3.1/lib/gradle-gradle-cli-main-9.3.1.jar \
   org.gradle.launcher.GradleMain assembleRelease --console=plain --no-daemon \
   -I $HOME/workspace/toolchains/file-mirror-init.gradle
 ```

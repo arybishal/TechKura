@@ -167,3 +167,13 @@
   manual Settings check bypasses skip, existing download progress +
   install-permission guide + browser fallback kept.
   See RELEASE_NOTES_v2.1.0.md.
+
+## v2.2.0 (2026-12-26)
+- Liquid Glass complete (LiquidGlassKit): floating glass dock + masthead
+  real backdrop blur/lens as siblings above recorded content (max 2
+  real-blur surfaces), glass cards/chips/search/Listen bar/toast/dialogs/
+  update sheet translucent tint, blue accent (red logo only), Settings
+  glass on/off + intensity 0.4-1.6x, API<31 fallback. Build upgraded:
+  compileSdk 37.2, AGP 9.1.1, Kotlin 2.4.10, Compose BOM 2026.08,
+  Gradle 9.3.1; Backdrop 2.0.2 + Shapes 1.2.1 AARs vendored in app/libs.
+  See RELEASE_NOTES_v2.2.0.md.
