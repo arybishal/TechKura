@@ -3,14 +3,14 @@
 Tech news and blogs, AI updates and live phone launches. No pricing, no Phones/Compare tabs (removed in v2.0.0).
 Package `com.arybishal.techkura`. Download the latest APK from
 [GitHub Releases](https://github.com/arybishal/TechKura/releases).
-Design: light/white editorial + iPhone Liquid Glass (v2.2.0, LiquidGlassKit):
+Design: light/white editorial + iPhone Liquid Glass (v2.2.1, LiquidGlassKit):
 floating glass dock + masthead (real backdrop blur/lens, crash-safe topology,
 max two real-blur surfaces), glass cards/chips/search/Listen/dialogs/update
 sheet in translucent tint, blue accent, red logo only. Settings glass
 on/off + intensity; Android <12 translucent fallback.
 Logo lock: Red 3 (red, white K in smartphone outline + spark).
 
-## Features (v2.2.0)
+## Features (v2.2.1)
 - News & blogs only — pricing removed completely in v2.0.0 (no store
   prices, price watch, deals, calculators or country picker).
 - Automated phone launches: Upcoming + Recently Launched are built

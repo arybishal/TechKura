@@ -177,3 +177,8 @@
   compileSdk 37.2, AGP 9.1.1, Kotlin 2.4.10, Compose BOM 2026.08,
   Gradle 9.3.1; Backdrop 2.0.2 + Shapes 1.2.1 AARs vendored in app/libs.
   See RELEASE_NOTES_v2.2.0.md.
+
+## v2.2.1 (2026-12-27)
+- Screenshot layout fixes: Apps badges/actions wrap (no TREN/GitH clipping),
+  near-white glass cards, masthead content reserve, hero photo/no TK block,
+  duplicate story removal. See RELEASE_NOTES_v2.2.1.md.
