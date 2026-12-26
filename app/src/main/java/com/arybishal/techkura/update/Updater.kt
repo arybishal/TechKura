@@ -26,6 +26,9 @@ object Updater {
     const val MANIFEST_URL = "https://api.github.com/repos/arybishal/TechKura/releases/latest"
 
     val recentFeatures = listOf(
+        "v2.2.0: Liquid Glass everywhere — floating glass dock and masthead with real blur and lens edge bend",
+        "Glass cards, chips, search, Listen bar, dialogs and update sheet in translucent glass; blue accent, red logo",
+        "Settings: Liquid Glass on/off and intensity slider; older Android gets translucent fallback automatically",
         "v2.1.0: new Apps tab \u2014 trending, new, open-source and useful Android apps, found live",
         "Apps automation: GitHub, Product Hunt, APKMirror, F-Droid and app blogs searched on open and in background, cached offline",
         "App cards with front save/share/get-app icons, badges, source and date; search and Saved include apps",
