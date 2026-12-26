@@ -16,16 +16,18 @@ val hasReleaseKeystore = keystorePropsFile.exists() &&
 val appId = "com.arybishal.techkura"
 android {
     namespace = appId
-    compileSdk = 35
-    buildToolsVersion = "35.0.0"
+    compileSdk {
+        version = release(37) { minorApiLevel = 2 }
+    }
+    buildToolsVersion = "37.0.0"
     defaultConfig {
         applicationId = appId
         minSdk = 26
         targetSdk = 35
         // arm64 phones + x86_64 emulators (LDPlayer): sherpa-onnx voice libs
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
-        versionCode = 15
-        versionName = "2.1.0"
+        versionCode = 16
+        versionName = "2.2.0"
     }
     signingConfigs {
         if (hasReleaseKeystore) {
@@ -48,7 +50,7 @@ android {
     }
     lint { checkReleaseBuilds = false; abortOnError = false }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
-    kotlinOptions { jvmTarget = "17" }
+
     buildFeatures { compose = true; buildConfig = true }
     packaging {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
@@ -56,13 +58,13 @@ android {
     }
 }
 dependencies {
-    val composeBom = platform("androidx.compose:compose-bom:2024.12.01")
+    val composeBom = platform("androidx.compose:compose-bom:2026.08.00")
     implementation(composeBom)
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.activity:activity-compose:1.9.3")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.foundation:foundation")
-    implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.material3:material3:1.5.0-alpha26")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
     // sherpa-onnx 1.12.23 classes (Apache-2.0) + native libs in jniLibs
     // (arm64-v8a + x86_64 only, extracted from the official AAR);
@@ -73,7 +75,18 @@ dependencies {
     // (v1.4.2 shipped the jars in the repo but never linked them -> NoClassDefFoundError)
     implementation(files("libs/commons-io-2.16.1.jar"))
     implementation(files("libs/commons-lang3-3.14.0.jar"))
+    // Kyant0 AndroidLiquidGlass Backdrop 2.0.2 (Apache-2.0), vendored AARs
+    // from Maven Central (io.github.kyant0:backdrop-android:2.0.2 +
+    // shapes-android:1.2.1) — offline mirror has no kyant artifacts.
+    implementation(files("libs/backdrop-android-2.0.2.aar"))
+    implementation(files("libs/shapes-android-1.2.1.aar"))
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
 }
 tasks.withType<JavaCompile>().configureEach { options.isFork = false }
+
+kotlin {
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+    }
+}
