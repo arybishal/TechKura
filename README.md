@@ -6,7 +6,7 @@ Package `com.arybishal.techkura`. Download the latest APK from
 Design lock: Prototype A Light Editorial (white/grey, light masthead since v1.2.0, red accent).
 Logo lock: Red 3 (red, white K in smartphone outline + spark).
 
-## Features (v2.0.0)
+## Features (v2.1.0)
 - News & blogs only — pricing removed completely in v2.0.0 (no store
   prices, price watch, deals, calculators or country picker).
 - Automated phone launches: Upcoming + Recently Launched are built
@@ -14,8 +14,20 @@ Logo lock: Red 3 (red, white K in smartphone outline + spark).
   classified and grouped by device with source + date, refreshed on
   open and with the news check, cached offline with last-updated.
   No hardcoded device list.
-- Home: top story, Today in AI, live launches, latest news.
-  Tabs: Home | News | AI | More.
+- Home: top story, Today in AI, live launches, trending apps, latest
+  news. Tabs: Home | News | AI | Apps | More.
+- Apps tab (v2.1.0): trending / new / open-source / useful Android
+  apps + app blogs, automated from live sources verified 2026-12-26
+  (GitHub search API with real star counts, Product Hunt, APKMirror,
+  F-Droid news, It's FOSS, Android Police/9to5Google app feeds,
+  Android Authority, XDA, Beebom, Guiding Tech, Droid Life, Android
+  Central, TechCrunch Apps, How-To Geek, MakeUseOf, gHacks, Hacker
+  News, Google News). No hardcoded app list, no fake ratings;
+  de-duplicated, cached offline with last-updated, refreshed on open
+  and with the news check. Front save/share/get-app icons on cards;
+  search + Saved include apps; optional trending-apps alerts (off
+  by default). F-Droid/Izzy full indexes (79MB/15MB) are too heavy
+  for a phone, so open-source discovery uses GitHub + F-Droid news.
 - AI section: Today in AI digest + categories from 21 verified AI feeds
   (OpenAI, DeepMind, Hugging Face, Wired AI, MarkTechPost, Unite.AI,
   Synced, NVIDIA and more; verified live 2026-12-25).
@@ -25,7 +37,10 @@ Logo lock: Red 3 (red, white K in smartphone outline + spark).
 - Listen to news: Google Indian English, Kokoro offline, Piper offline
   voices to sample and pick; play/pause/stop, speed, paragraph highlight.
 - Latest-news notifications every 2h/3h/off, quiet hours, inbox.
-- Onboarding/Settings topic picks; auto update check via GitHub Releases.
+- Onboarding/Settings topic picks; auto update check on open via
+  GitHub Releases with a bottom-sheet update card (version +
+  scrollable features, Update now / Update later / Skip this
+  version; skip remembered per version, later re-asks next open).
 - Back goes one step back everywhere; scroll position kept.
 
 ## Data honesty

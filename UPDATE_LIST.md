@@ -138,3 +138,32 @@
   lists deleted; phones refreshed with verified 2026 flagships.
   Onboarding/Settings topics replace country. Saved phones replace
   My Devices. See RELEASE_NOTES_v2.0.0.md.
+
+## v2.1.0 (2026-12-26)
+- New Apps tab (Home | News | AI | Apps | More) at user order:
+  latest trending apps, new apps, open-source apps, useful picks and
+  app blogs, planned + automated. Sources verified live from VM
+  2026-12-26: GitHub search API (topic:android-app created/pushed,
+  real stars, no token), Product Hunt Atom, APKMirror RSS, F-Droid
+  news feed, It's FOSS, Android Police apps feed, 9to5Google apps
+  feed, Android Authority, XDA, Beebom, Guiding Tech, Droid Life,
+  Android Central, TechCrunch Apps, How-To Geek, MakeUseOf, gHacks,
+  Hacker News Algolia, Google News search RSS. Excluded: AlternativeTo
+  feed 403, Izzy blog 404; F-Droid/Izzy full indexes 79MB/15MB JSON
+  (diffs are merge-patches) too heavy on phone. Sections/chips
+  Trending/New Apps/Open Source/Useful Picks/App Blogs, badges
+  NEW/OPEN SOURCE/TRENDING, source+date, dedupe by canonical link
+  merging sections, offline cache + last-updated, refresh on open
+  (3h stale) + background news check, manual force refresh from tab.
+  Front icons on cards (Read/save/share/Get app Play/F-Droid/GitHub/
+  APKMirror where source gives link), reader reuse with Listen,
+  search + Saved include apps, Home Trending Apps strip, optional
+  trending-apps alerts toggle default off. No hardcoded app list, no
+  fake ratings/downloads. Update card on open (user add 2026-12-26):
+  background auto-check, bottom-sheet card (86% max height, features
+  scroll, full-width stacked Update now + equal-weight Update later /
+  Skip this version, nav-bar padding, no clipping at large font
+  scales), skip persists per version, later re-asks next open only,
+  manual Settings check bypasses skip, existing download progress +
+  install-permission guide + browser fallback kept.
+  See RELEASE_NOTES_v2.1.0.md.
