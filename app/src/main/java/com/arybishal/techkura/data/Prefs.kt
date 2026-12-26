@@ -17,6 +17,13 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("auto_update", true)
         set(v) = sp.edit().putBoolean("auto_update", v).apply()
 
+    /** Version the user chose "Skip this version" for (v2.1.0).
+     *  Auto-check stays quiet for exactly this version; a newer
+     *  release or a manual Settings check shows the card again. */
+    var skippedUpdateVersion: String
+        get() = sp.getString("skipped_update_version", "") ?: ""
+        set(v) = sp.edit().putString("skipped_update_version", v).apply()
+
     /** Onboarding topic picks (v2.0.0, replaces country picker). */
     var interests: Set<String>
         get() = stringSet("interests")
@@ -36,6 +43,22 @@ class Prefs(context: Context) {
     var lastNewsRefresh: Long
         get() = sp.getLong("news_refresh", 0)
         set(v) = sp.edit().putLong("news_refresh", v).apply()
+
+    var lastAppsRefresh: Long
+        get() = sp.getLong("apps_refresh", 0)
+        set(v) = sp.edit().putLong("apps_refresh", v).apply()
+
+    fun cachedApps(): List<AppsFeed.AppEntry> =
+        AppsFeed.decode(readFile("apps_cache.tsv"))
+
+    fun saveApps(entries: List<AppsFeed.AppEntry>) {
+        writeFile("apps_cache.tsv", AppsFeed.encode(entries))
+    }
+
+    /** Trending-apps alerts: opt-in, off by default (v2.1.0). */
+    var notifyApps: Boolean
+        get() = sp.getBoolean("notify_apps", false)
+        set(v) = sp.edit().putBoolean("notify_apps", v).apply()
 
     private fun stringSet(key: String): MutableSet<String> =
         (sp.getStringSet(key, emptySet()) ?: emptySet()).toMutableSet()
