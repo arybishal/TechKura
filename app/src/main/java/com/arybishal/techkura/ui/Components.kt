@@ -39,7 +39,7 @@ private fun decodeSampled(bytes: ByteArray): androidx.compose.ui.graphics.ImageB
  * network at all; a network load also saves the file for next time.
  */
 @Composable
-fun NetImage(url: String?, modifier: Modifier = Modifier, contentScale: ContentScale = ContentScale.Crop) {
+fun NetImage(url: String?, modifier: Modifier = Modifier, contentScale: ContentScale = ContentScale.Crop, showPlaceholder: Boolean = true) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var bmp by remember(url) { mutableStateOf(url?.let { bitmapCache[it] }) }
     LaunchedEffect(url) {
@@ -65,7 +65,7 @@ fun NetImage(url: String?, modifier: Modifier = Modifier, contentScale: ContentS
     val b = bmp
     if (b != null) {
         Image(b, contentDescription = null, modifier = modifier, contentScale = contentScale)
-    } else {
+    } else if (showPlaceholder) {
         Box(modifier.background(TK.ChipBg), contentAlignment = Alignment.Center) {
             Text("TK", color = TK.Accent, fontWeight = FontWeight.ExtraBold,
                 style = MaterialTheme.typography.titleMedium)

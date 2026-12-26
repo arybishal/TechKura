@@ -111,11 +111,12 @@ fun AppCard(state: AppState, entry: AppsFeed.AppEntry) {
     ) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp)) {
         Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(entry.sourceName.uppercase(),
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(entry.sourceName.uppercase(), maxLines = 1,
                     style = MaterialTheme.typography.labelSmall, color = TK.Accent)
                 entry.badges.forEach { badge ->
-                    Spacer(Modifier.width(6.dp))
                     Box(Modifier.clip(RoundedCornerShape(4.dp))
                         .background(if (badge == "OPEN SOURCE") TK.Green else TK.Accent)
                         .padding(horizontal = 6.dp, vertical = 2.dp)) {
@@ -139,8 +140,9 @@ fun AppCard(state: AppState, entry: AppsFeed.AppEntry) {
             Spacer(Modifier.height(10.dp))
             // Front actions: read / save / share / get — icons on the
             // card itself, no tap-through menus.
-            Row(verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box(Modifier.clip(RoundedCornerShape(999.dp)).background(TK.Accent.copy(alpha = 0.88f))
                     .clickable { state.push(Overlay.Article(entry.toNewsItem())) }
                     .padding(horizontal = 14.dp, vertical = 8.dp)) {

@@ -312,8 +312,9 @@ fun TechKuraApp(open: String = "", articleId: String = "") {
                     drawRect(TK.Bg); drawContent()
                 }
                 Box(Modifier.fillMaxSize()) {
-                    Box(Modifier.fillMaxSize().layerBackdrop(backdrop)
-                        .padding(top = 118.dp, bottom = 96.dp)) {
+                    Box(Modifier.fillMaxSize()
+                        .padding(top = 142.dp, bottom = 96.dp)
+                        .layerBackdrop(backdrop)) {
                         when (val ov = state.overlay) {
                             is Overlay.Article -> ArticleScreen(state, ov.item)
                             Overlay.Settings -> SettingsScreen(state)
@@ -373,7 +374,8 @@ fun Masthead(state: AppState, backdrop: com.kyant.backdrop.Backdrop, onRefresh: 
                 Text("TechKura", color = TK.Ink, fontFamily = FontFamily.Serif,
                     fontWeight = FontWeight.ExtraBold, fontSize = 25.sp, lineHeight = 27.sp)
                 Text("TECH \u00b7 AI \u00b7 APPS \u00b7 LAUNCHES", color = TK.Muted,
-                    style = MaterialTheme.typography.labelSmall)
+                    style = MaterialTheme.typography.labelSmall, maxLines = 1,
+                    softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             }
             BarIconButton(Icons.Search, "Search news") { state.push(Overlay.Search) }
             BarIconButton(Icons.Bell, "Notifications", badge = state.unreadAlerts) {
@@ -657,14 +659,14 @@ fun HomeScreen(state: AppState, onRefresh: () -> Unit) {
                     }
                 }
             }
-            news.firstOrNull()?.let { hero ->
+            (news.firstOrNull { !it.imageUrl.isNullOrBlank() } ?: news.firstOrNull())?.let { hero ->
                 GlassCard(
                     modifier = Modifier.fillMaxWidth()
                         .padding(horizontal = 14.dp, vertical = 6.dp),
                     onClick = { state.push(Overlay.Article(hero)) },
                 ) {
                 Column(Modifier.fillMaxWidth()) {
-                    NetImage(hero.imageUrl, Modifier.fillMaxWidth().height(220.dp))
+                    if (!hero.imageUrl.isNullOrBlank()) NetImage(hero.imageUrl, Modifier.fillMaxWidth().height(220.dp), showPlaceholder = false)
                     Column(Modifier.padding(16.dp)) {
                         Text("TOP STORY · ${hero.sourceName.uppercase()}",
                             style = MaterialTheme.typography.labelSmall, color = TK.Accent)
@@ -693,7 +695,8 @@ fun HomeScreen(state: AppState, onRefresh: () -> Unit) {
         }
         item {
             val digest = AiClassify.todayDigest(news)
-            val topAi = digest.topStories.firstOrNull()
+            val heroId = (news.firstOrNull { !it.imageUrl.isNullOrBlank() } ?: news.firstOrNull())?.id
+            val topAi = digest.topStories.firstOrNull { it.id != heroId }
             if (topAi != null) {
                 GlassCard(
                     modifier = Modifier.fillMaxWidth()
@@ -725,7 +728,7 @@ fun HomeScreen(state: AppState, onRefresh: () -> Unit) {
         item { RecentlyLaunchedSection(state) }
         item { TrendingAppsSection(state) }
         item { SectionHeader("Latest News", "See all") { state.goTab(Tab.News) } }
-        items(news.drop(1).take(12), key = { it.id }) { item -> NewsRow(state, item) }
+        items(news.filter { it.id != (news.firstOrNull { n -> !n.imageUrl.isNullOrBlank() } ?: news.firstOrNull())?.id }.take(12), key = { it.id }) { item -> NewsRow(state, item) }
         item {
             Text("Live data · last updated ${timeAgo(state.prefs.lastNewsRefresh).ifBlank { "—" }}",
                 style = MaterialTheme.typography.bodySmall, color = TK.Muted,
@@ -840,7 +843,7 @@ fun ArticleScreen(state: AppState, item: NewsItem) {
         }
         ListenBar(state, item.title, paragraphs)
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-            NetImage(heroImage, Modifier.fillMaxWidth().height(230.dp))
+            if (!heroImage.isNullOrBlank()) NetImage(heroImage, Modifier.fillMaxWidth().height(230.dp), showPlaceholder = false)
             SelectionContainer {
             Column(Modifier.padding(18.dp)) {
                 Text("${item.category.uppercase()} · ${item.sourceName.uppercase()} · ${timeAgo(item.publishedAt).uppercase()}",
@@ -1021,7 +1024,12 @@ fun AiScreen(state: AppState, onRefresh: () -> Unit) {
                     }
                 }
             }
-            items(filtered, key = { it.id }) { item -> NewsRow(state, item) }
+            items(
+                if (category == "All") filtered.filter { item ->
+                    item.id !in digest.topStories.map { it.id } &&
+                        item.id !in digest.launchesToday.map { it.id }
+                } else filtered,
+                key = { it.id }) { item -> NewsRow(state, item) }
             item {
                 Text("AI sources: ${Sources.ai.joinToString(", ") { it.name }} · " +
                     "latest 30 days only · readable offline",

@@ -68,14 +68,14 @@ import com.kyant.backdrop.effects.vibrancy
 object GlassTokens {
     const val SurfaceAlpha = 0.42f      // onDrawSurface rect over real blur
     const val FallbackAlpha = 0.78f     // plain translucent fallback
-    const val CardAlpha = 0.66f         // in-content cards
+    const val CardAlpha = 0.94f         // in-content cards
     const val PanelAlpha = 0.72f        // panels / Listen bar / toast
     const val ChipAlpha = 0.58f         // filter chips, search field
     const val DialogAlpha = 0.90f       // dialogs/sheets/menus
     const val HighlightAlpha = 0.35f    // top edge highlight
     const val BorderAlphaLight = 0.55f
     val BarShadow = 12.dp
-    val CardShadow = 3.dp
+    val CardShadow = 1.dp
     val BlurRadius = 10.dp
     val LensHeight = 20.dp
     val LensAmount = 28.dp
