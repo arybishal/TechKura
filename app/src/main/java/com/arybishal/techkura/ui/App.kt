@@ -42,6 +42,8 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 
 enum class Tab(val label: String, val icon: ImageVector) {
     Home("Home", Icons.Home), News("News", Icons.News),
@@ -95,6 +97,8 @@ class AppState(val prefs: Prefs) {
     /** "Update later" pressed: no re-ask this session, ask next open. */
     var updateDismissedThisSession by mutableStateOf(false)
     var toast by mutableStateOf<String?>(null)
+    var glassEnabled by mutableStateOf(prefs.glassEnabled)
+    var glassIntensity by mutableStateOf(prefs.glassIntensity)
     var offlineBodyIds by mutableStateOf<Set<String>>(prefs.cachedBodies().keys)
     var offlineBytes by mutableStateOf(prefs.offlineCacheBytes())
     var offlineImageCount by mutableStateOf(prefs.cachedImageCount())
@@ -296,14 +300,20 @@ fun TechKuraApp(open: String = "", articleId: String = "") {
         }
     }
 
-    TechKuraTheme {
+    TechKuraTheme(state.glassEnabled, state.glassIntensity) {
         Surface(Modifier.fillMaxSize(), color = TK.Bg) {
             if (!state.onboarded) {
                 Onboarding(state)
             } else {
-                Column(Modifier.fillMaxSize()) {
-                    Masthead(state, onRefresh = { scope.launch { fetchNews(state, context) } })
-                    Box(Modifier.weight(1f)) {
+                // Liquid Glass topology (crash-safe): ONLY the screen
+                // content is recorded; glass masthead + floating dock
+                // are siblings ABOVE it (the two real-blur surfaces).
+                val backdrop = rememberLayerBackdrop {
+                    drawRect(TK.Bg); drawContent()
+                }
+                Box(Modifier.fillMaxSize()) {
+                    Box(Modifier.fillMaxSize().layerBackdrop(backdrop)
+                        .padding(top = 118.dp, bottom = 96.dp)) {
                         when (val ov = state.overlay) {
                             is Overlay.Article -> ArticleScreen(state, ov.item)
                             Overlay.Settings -> SettingsScreen(state)
@@ -320,16 +330,18 @@ fun TechKuraApp(open: String = "", articleId: String = "") {
                             }
                         }
                     }
-                    BottomNav(state)
+                    Masthead(state, backdrop,
+                        onRefresh = { scope.launch { fetchNews(state, context) } })
+                    BottomNav(state, backdrop)
                 }
             }
             state.updateInfo?.let { info -> UpdatePopup(state, info) }
             state.toast?.let { msg ->
                 LaunchedEffect(msg) { kotlinx.coroutines.delay(2600); state.toast = null }
-                Box(Modifier.fillMaxSize().padding(bottom = 84.dp), contentAlignment = Alignment.BottomCenter) {
-                    Box(Modifier.clip(RoundedCornerShape(8.dp)).background(TK.Ink)
-                        .padding(horizontal = 16.dp, vertical = 10.dp)) {
-                        Text(msg, color = Color.White, style = MaterialTheme.typography.bodyMedium)
+                Box(Modifier.fillMaxSize().padding(bottom = 104.dp), contentAlignment = Alignment.BottomCenter) {
+                    GlassPanel(shape = RoundedCornerShape(999.dp)) {
+                        Text(msg, color = TK.Ink, style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp))
                     }
                 }
             }
@@ -344,46 +356,39 @@ fun TechKuraApp(open: String = "", articleId: String = "") {
  * The old dark navy bar made text hard to read on device.
  */
 @Composable
-fun Masthead(state: AppState, onRefresh: () -> Unit) {
-    Column(Modifier.fillMaxWidth().background(Color.White).statusBarsPadding()) {
-        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 8.dp),
-            verticalAlignment = Alignment.CenterVertically) {
+fun Masthead(state: AppState, backdrop: com.kyant.backdrop.Backdrop, onRefresh: () -> Unit) {
+    // Floating glass masthead: sibling ABOVE the recorded content,
+    // real backdrop blur + lens edge bend (kit tokens).
+    Column(
+        Modifier.fillMaxWidth().statusBarsPadding()
+            .padding(horizontal = 14.dp, vertical = 8.dp)
+            .glassSurface(backdrop, RoundedCornerShape(28.dp))
+            .padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp)
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Image(painterResource(R.drawable.logo_symbol), contentDescription = "TechKura logo",
-                modifier = Modifier.size(42.dp).clip(RoundedCornerShape(10.dp)))
+                modifier = Modifier.size(42.dp).clip(RoundedCornerShape(12.dp)))
             Spacer(Modifier.width(11.dp))
             Column(Modifier.weight(1f)) {
                 Text("TechKura", color = TK.Ink, fontFamily = FontFamily.Serif,
                     fontWeight = FontWeight.ExtraBold, fontSize = 25.sp, lineHeight = 27.sp)
-                Text("TECH · AI · APPS · LAUNCHES", color = TK.Muted,
+                Text("TECH \u00b7 AI \u00b7 APPS \u00b7 LAUNCHES", color = TK.Muted,
                     style = MaterialTheme.typography.labelSmall)
             }
-            IconButton(onClick = { state.push(Overlay.Search) }) {
-                Icon(Icons.Search, contentDescription = "Search news", tint = TK.Ink)
+            BarIconButton(Icons.Search, "Search news") { state.push(Overlay.Search) }
+            BarIconButton(Icons.Bell, "Notifications", badge = state.unreadAlerts) {
+                state.push(Overlay.Notifications)
             }
-            Box {
-                IconButton(onClick = { state.push(Overlay.Notifications) }) {
-                    Icon(Icons.Bell, contentDescription = "Notifications", tint = TK.Ink)
-                }
-                if (state.unreadAlerts > 0) {
-                    Box(Modifier.align(Alignment.TopEnd).padding(top = 2.dp, end = 2.dp)
-                        .clip(RoundedCornerShape(10.dp)).background(TK.Red)
-                        .padding(horizontal = 6.dp, vertical = 1.dp)) {
-                        Text("${state.unreadAlerts}", color = Color.White,
-                            style = MaterialTheme.typography.labelSmall)
-                    }
-                }
-            }
-            IconButton(onClick = onRefresh) {
-                Icon(Icons.Refresh, contentDescription = "Refresh live data", tint = TK.Ink)
-            }
+            BarIconButton(Icons.Refresh, "Refresh live data", onClick = onRefresh)
         }
-        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
+        Row(Modifier.fillMaxWidth().padding(start = 2.dp, end = 10.dp, top = 4.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.clip(RoundedCornerShape(20.dp)).background(TK.ChipBg)
+            Box(Modifier.clip(RoundedCornerShape(999.dp))
+                .background(GlassTokens.GlassSurface.copy(alpha = GlassTokens.ChipAlpha))
                 .clickable { state.goTab(Tab.Apps) }
                 .padding(horizontal = 12.dp, vertical = 6.dp)) {
-                Text("Trending apps  ▾",
-                    color = TK.Navy, style = MaterialTheme.typography.labelMedium)
+                Text("Trending apps  \u25be",
+                    color = TK.Accent, style = MaterialTheme.typography.labelMedium)
             }
             Spacer(Modifier.width(10.dp))
             val dateLabel = remember {
@@ -391,13 +396,12 @@ fun Masthead(state: AppState, onRefresh: () -> Unit) {
                     .format(java.util.Date())
             }
             Text(
-                "$dateLabel · ${state.offlineBodyIds.size} stories offline" +
-                    if (state.loadingNews) " · updating…" else "",
+                "$dateLabel \u00b7 ${state.offlineBodyIds.size} stories offline" +
+                    if (state.loadingNews) " \u00b7 updating\u2026" else "",
                 color = TK.Muted, style = MaterialTheme.typography.bodySmall,
                 maxLines = 1, modifier = Modifier.weight(1f),
             )
         }
-        Box(Modifier.fillMaxWidth().height(3.dp).background(TK.Red))
     }
 }
 
@@ -415,13 +419,10 @@ fun SearchScreen(state: AppState) {
             it.sourceName.contains(q, true) ||
             it.sections.any { sec -> sec.contains(q, true) }
     }.take(30)
-    Column(Modifier.fillMaxSize().background(TK.Bg)) {
-        Row(Modifier.fillMaxWidth().background(Color.White)
-            .padding(horizontal = 8.dp, vertical = 6.dp),
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { state.popOverlay() }) {
-                Icon(Icons.Back, "Back", tint = TK.Ink)
-            }
+            BarIconButton(Icons.Back, "Back") { state.popOverlay() }
             OutlinedTextField(
                 value = query, onValueChange = { query = it },
                 placeholder = { Text("Search news, AI and apps…") },
@@ -429,14 +430,17 @@ fun SearchScreen(state: AppState) {
                 singleLine = true,
                 modifier = Modifier.weight(1f).padding(end = 8.dp),
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = TK.Navy, unfocusedBorderColor = TK.Hairline,
-                    focusedContainerColor = Color.White,
-                    unfocusedContainerColor = Color.White),
-                shape = RoundedCornerShape(10.dp),
+                    focusedBorderColor = TK.Accent,
+                    unfocusedBorderColor = GlassTokens.GlassBorder,
+                    focusedContainerColor =
+                        GlassTokens.GlassSurface.copy(alpha = GlassTokens.ChipAlpha),
+                    unfocusedContainerColor =
+                        GlassTokens.GlassSurface.copy(alpha = GlassTokens.ChipAlpha)),
+                shape = RoundedCornerShape(999.dp),
             )
         }
-        Hairline()
-        LazyColumn(Modifier.fillMaxSize(), state = state.searchList) {
+        LazyColumn(Modifier.fillMaxSize(), state = state.searchList,
+            contentPadding = PaddingValues(bottom = 20.dp)) {
             if (q.isBlank()) {
                 item {
                     Text("Search ${state.news.size} saved stories — works offline too.", color = TK.Muted,
@@ -462,18 +466,37 @@ fun SearchScreen(state: AppState) {
 }
 
 @Composable
-fun BottomNav(state: AppState) {
-    Column(Modifier.fillMaxWidth().background(Color.White).navigationBarsPadding()) {
-        Hairline()
-        Row(Modifier.fillMaxWidth()) {
+fun BottomNav(state: AppState, backdrop: com.kyant.backdrop.Backdrop) {
+    // Floating glass dock: sibling ABOVE recorded content, real blur.
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+        Row(
+            Modifier.fillMaxWidth().navigationBarsPadding()
+                .padding(horizontal = 20.dp, vertical = 14.dp)
+                .height(64.dp)
+                .glassSurface(backdrop, RoundedCornerShape(999.dp))
+                .padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Tab.entries.forEach { t ->
                 val sel = state.tab == t && state.overlay == null
-                Column(Modifier.weight(1f).clickable { state.goTab(t) }
-                    .padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(
+                    Modifier.weight(1f).heightIn(min = 52.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(
+                            if (sel) TK.Accent.copy(alpha = 0.16f)
+                            else Color.Transparent,
+                            RoundedCornerShape(999.dp))
+                        .clickable { state.goTab(t) }
+                        .padding(vertical = 6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
                     Icon(t.icon, contentDescription = t.label,
-                        tint = if (sel) TK.Red else TK.Muted, modifier = Modifier.size(23.dp))
-                    Text(t.label, color = if (sel) TK.Red else TK.Muted,
-                        style = MaterialTheme.typography.labelMedium)
+                        tint = if (sel) TK.Accent else Color(0xFF3A3A3C),
+                        modifier = Modifier.size(24.dp))
+                    Text(t.label, color = if (sel) TK.Accent else Color(0xFF3A3A3C),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Medium)
                 }
             }
         }
@@ -491,16 +514,18 @@ fun Onboarding(state: AppState) {
         Triple("Live Phone Launches", "Upcoming and just-launched phones found automatically from live tech news — never an outdated list.", Icons.Phone),
         Triple("Trending Apps", "New, trending and open-source Android apps found live from GitHub, Product Hunt, F-Droid and app blogs.", Icons.Apps),
     )
-    Column(Modifier.fillMaxSize().background(Color.White).statusBarsPadding().navigationBarsPadding()
+    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
         .padding(24.dp)) {
         Image(painterResource(R.drawable.logo_full), contentDescription = "TechKura logo",
             modifier = Modifier.size(150.dp).clip(RoundedCornerShape(20.dp)))
         Spacer(Modifier.height(28.dp))
         if (page < slides.size) {
             val (title, body, icon) = slides[page]
-            Box(Modifier.size(84.dp).clip(RoundedCornerShape(16.dp)).background(TK.ChipBg),
-                contentAlignment = Alignment.Center) {
-                Icon(icon, contentDescription = null, tint = TK.Navy, modifier = Modifier.size(42.dp))
+            GlassCard(shape = RoundedCornerShape(24.dp)) {
+                Box(Modifier.size(84.dp), contentAlignment = Alignment.Center) {
+                    Icon(icon, contentDescription = null, tint = TK.Accent,
+                        modifier = Modifier.size(42.dp))
+                }
             }
             Spacer(Modifier.height(24.dp))
             Text(title, style = MaterialTheme.typography.headlineMedium, color = TK.Ink)
@@ -514,23 +539,25 @@ fun Onboarding(state: AppState) {
             Spacer(Modifier.height(20.dp))
             listOf("Phone launches", "AI models", "Android", "Apps", "Reviews", "Gadgets").forEach { topic ->
                 val sel = topic in picked
-                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
-                    .background(if (sel) TK.ChipBg else Color.White)
-                    .clickable { picked = if (sel) picked - topic else picked + topic }
-                    .padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Text(topic, style = MaterialTheme.typography.titleMedium,
-                        color = TK.Ink, modifier = Modifier.weight(1f))
-                    if (sel) Icon(Icons.Check, null, tint = TK.Red)
+                GlassCard(
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
+                    shape = RoundedCornerShape(20.dp),
+                    onClick = { picked = if (sel) picked - topic else picked + topic },
+                ) {
+                    Row(Modifier.fillMaxWidth().padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Text(topic, style = MaterialTheme.typography.titleMedium,
+                            color = TK.Ink, modifier = Modifier.weight(1f))
+                        if (sel) Icon(Icons.Check, null, tint = TK.Accent)
+                    }
                 }
-                Hairline()
             }
         }
         Spacer(Modifier.weight(1f))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
             repeat(slides.size + 1) { i ->
                 Box(Modifier.padding(horizontal = 3.dp).size(width = if (i == page) 22.dp else 8.dp, height = 8.dp)
-                    .clip(RoundedCornerShape(4.dp)).background(if (i == page) TK.Red else TK.Hairline))
+                    .clip(RoundedCornerShape(4.dp)).background(if (i == page) TK.Accent else TK.Hairline))
             }
         }
         Spacer(Modifier.height(20.dp))
@@ -539,7 +566,10 @@ fun Onboarding(state: AppState) {
                 TextButton(onClick = { page = 3 }) { Text("Skip", color = TK.Muted) }
             }
             Spacer(Modifier.weight(1f))
-            Button(
+            GlassButton(
+                text = if (page < slides.size) "Next" else "Get Started",
+                primary = true,
+                modifier = Modifier.heightIn(min = 52.dp).widthIn(min = 150.dp),
                 onClick = {
                     if (page < slides.size) page++
                     else {
@@ -548,22 +578,22 @@ fun Onboarding(state: AppState) {
                         state.onboarded = true
                     }
                 },
-                colors = ButtonDefaults.buttonColors(containerColor = TK.Navy),
-                shape = RoundedCornerShape(8.dp),
-                modifier = Modifier.height(50.dp).widthIn(min = 150.dp),
-            ) { Text(if (page < slides.size) "Next" else "Get Started", fontWeight = FontWeight.Bold) }
+            )
         }
     }
 }
 
 @Composable
 fun NewsRow(state: AppState, item: NewsItem, showThumb: Boolean = true) {
-    Row(Modifier.fillMaxWidth().background(Color.White)
-        .clickable { state.push(Overlay.Article(item)) }
-        .padding(horizontal = 16.dp, vertical = 14.dp)) {
+    GlassCard(
+        modifier = Modifier.fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 6.dp),
+        onClick = { state.push(Overlay.Article(item)) },
+    ) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp)) {
         Column(Modifier.weight(1f)) {
             Text("${item.category.uppercase()} · ${item.sourceName.uppercase()}",
-                style = MaterialTheme.typography.labelSmall, color = TK.Red)
+                style = MaterialTheme.typography.labelSmall, color = TK.Accent)
             Spacer(Modifier.height(4.dp))
             EllipsisText(item.title, MaterialTheme.typography.titleMedium, 3)
             if (item.summary.isNotBlank()) {
@@ -575,7 +605,7 @@ fun NewsRow(state: AppState, item: NewsItem, showThumb: Boolean = true) {
                 Text(timeAgo(item.publishedAt), style = MaterialTheme.typography.bodySmall, color = TK.Muted)
                 if (AiClassify.isAi(item) && AiClassify.isLaunch(item)) {
                     Spacer(Modifier.width(8.dp))
-                    Box(Modifier.clip(RoundedCornerShape(4.dp)).background(TK.Red)
+                    Box(Modifier.clip(RoundedCornerShape(4.dp)).background(TK.Accent)
                         .padding(horizontal = 6.dp, vertical = 2.dp)) {
                         Text("MODEL LAUNCH", color = Color.White,
                             style = MaterialTheme.typography.labelSmall)
@@ -588,7 +618,8 @@ fun NewsRow(state: AppState, item: NewsItem, showThumb: Boolean = true) {
                 }
             }
             Spacer(Modifier.height(8.dp))
-            Box(Modifier.clip(RoundedCornerShape(16.dp)).background(TK.Navy)
+            Box(Modifier.clip(RoundedCornerShape(999.dp))
+                .background(TK.Accent.copy(alpha = 0.88f))
                 .clickable { state.push(Overlay.Article(item)) }
                 .padding(horizontal = 14.dp, vertical = 7.dp)) {
                 Text("Read article \u203a", color = Color.White,
@@ -597,10 +628,10 @@ fun NewsRow(state: AppState, item: NewsItem, showThumb: Boolean = true) {
         }
         if (showThumb && item.imageUrl != null) {
             Spacer(Modifier.width(12.dp))
-            NetImage(item.imageUrl, Modifier.size(92.dp).clip(RoundedCornerShape(8.dp)))
+            NetImage(item.imageUrl, Modifier.size(92.dp).clip(RoundedCornerShape(16.dp)))
         }
     }
-    Hairline()
+    }
 }
 
 @Composable
@@ -611,7 +642,7 @@ fun HomeScreen(state: AppState, onRefresh: () -> Unit) {
             if (state.loadingNews && news.isEmpty()) {
                 Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        CircularProgressIndicator(color = TK.Navy)
+                        CircularProgressIndicator(color = TK.Accent)
                         Spacer(Modifier.height(12.dp))
                         Text("Loading live data…", color = TK.Muted)
                     }
@@ -621,18 +652,22 @@ fun HomeScreen(state: AppState, onRefresh: () -> Unit) {
                 Column(Modifier.fillMaxWidth().background(Color.White).padding(20.dp)) {
                     Text(err, color = TK.Ink)
                     Spacer(Modifier.height(10.dp))
-                    Button(onClick = onRefresh, colors = ButtonDefaults.buttonColors(containerColor = TK.Navy)) {
+                    Button(onClick = onRefresh, colors = ButtonDefaults.buttonColors(containerColor = TK.Accent)) {
                         Text("Retry")
                     }
                 }
             }
             news.firstOrNull()?.let { hero ->
-                Column(Modifier.fillMaxWidth().background(Color.White)
-                    .clickable { state.push(Overlay.Article(hero)) }) {
+                GlassCard(
+                    modifier = Modifier.fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 6.dp),
+                    onClick = { state.push(Overlay.Article(hero)) },
+                ) {
+                Column(Modifier.fillMaxWidth()) {
                     NetImage(hero.imageUrl, Modifier.fillMaxWidth().height(220.dp))
                     Column(Modifier.padding(16.dp)) {
                         Text("TOP STORY · ${hero.sourceName.uppercase()}",
-                            style = MaterialTheme.typography.labelSmall, color = TK.Red)
+                            style = MaterialTheme.typography.labelSmall, color = TK.Accent)
                         Spacer(Modifier.height(6.dp))
                         Text(hero.title, style = MaterialTheme.typography.titleLarge, color = TK.Ink)
                         if (hero.summary.isNotBlank()) {
@@ -643,7 +678,8 @@ fun HomeScreen(state: AppState, onRefresh: () -> Unit) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(timeAgo(hero.publishedAt), style = MaterialTheme.typography.bodySmall, color = TK.Muted)
                             Spacer(Modifier.width(12.dp))
-                            Box(Modifier.clip(RoundedCornerShape(16.dp)).background(TK.Red)
+                            Box(Modifier.clip(RoundedCornerShape(999.dp))
+                                .background(TK.Accent.copy(alpha = 0.88f))
                                 .clickable { state.push(Overlay.Article(hero)) }
                                 .padding(horizontal = 14.dp, vertical = 7.dp)) {
                                 Text("Read article \u203a", color = Color.White,
@@ -652,23 +688,27 @@ fun HomeScreen(state: AppState, onRefresh: () -> Unit) {
                         }
                     }
                 }
-                Hairline()
+                }
             }
         }
         item {
             val digest = AiClassify.todayDigest(news)
             val topAi = digest.topStories.firstOrNull()
             if (topAi != null) {
-                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)
-                    .clip(RoundedCornerShape(10.dp)).background(Color.White)
-                    .clickable { state.goTab(Tab.AI) }.padding(16.dp)) {
+                GlassCard(
+                    modifier = Modifier.fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 6.dp),
+                    onClick = { state.goTab(Tab.AI) },
+                ) {
+                Column(Modifier.fillMaxWidth().padding(16.dp)) {
                     Text("TODAY IN AI" +
                         if (digest.totalToday > 0) " · ${digest.totalToday} STORIES" else "",
-                        style = MaterialTheme.typography.labelSmall, color = TK.Red)
+                        style = MaterialTheme.typography.labelSmall, color = TK.Accent)
                     Spacer(Modifier.height(6.dp))
                     EllipsisText(topAi.title, MaterialTheme.typography.titleMedium, 2)
                     Spacer(Modifier.height(8.dp))
-                    Box(Modifier.clip(RoundedCornerShape(16.dp)).background(TK.Navy)
+                    Box(Modifier.clip(RoundedCornerShape(999.dp))
+                        .background(TK.Accent.copy(alpha = 0.88f))
                         .clickable { state.push(Overlay.Article(topAi)) }
                         .padding(horizontal = 14.dp, vertical = 7.dp)) {
                         Text("Read article \u203a", color = Color.White,
@@ -677,6 +717,7 @@ fun HomeScreen(state: AppState, onRefresh: () -> Unit) {
                     Spacer(Modifier.height(8.dp))
                     Text("Model launches, research, tools — A-to-Z AI updates ›",
                         style = MaterialTheme.typography.bodySmall, color = TK.Muted)
+                }
                 }
             }
         }
@@ -702,20 +743,17 @@ fun NewsScreen(state: AppState, onRefresh: () -> Unit) {
         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(cats) { cat ->
-                val sel = cat == category
-                Box(Modifier.clip(RoundedCornerShape(20.dp)).background(if (sel) TK.Navy else Color.White)
-                    .clickable { category = cat; state.newsCategory = cat }.padding(horizontal = 16.dp, vertical = 9.dp)) {
-                    Text(cat, color = if (sel) Color.White else TK.Ink,
-                        style = MaterialTheme.typography.labelMedium)
+                GlassChip(cat, cat == category) {
+                    category = cat; state.newsCategory = cat
                 }
             }
         }
-        if (state.loadingNews) LinearProgressIndicator(Modifier.fillMaxWidth(), color = TK.Red)
+        if (state.loadingNews) LinearProgressIndicator(Modifier.fillMaxWidth(), color = TK.Accent)
         if (filtered.isEmpty() && !state.loadingNews) {
             Column(Modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("No stories in this category yet.", color = TK.Muted)
                 Spacer(Modifier.height(12.dp))
-                Button(onClick = onRefresh, colors = ButtonDefaults.buttonColors(containerColor = TK.Navy)) {
+                Button(onClick = onRefresh, colors = ButtonDefaults.buttonColors(containerColor = TK.Accent)) {
                     Text("Refresh live data")
                 }
             }
@@ -777,14 +815,15 @@ fun ArticleScreen(state: AppState, item: NewsItem) {
             loading = false
         }
     }
-    Column(Modifier.fillMaxSize().background(Color.White)) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)
+            .glassTintBar(),
             verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { state.popOverlay() }) { Icon(Icons.Back, "Back", tint = TK.Ink) }
-            Text(item.sourceName, style = MaterialTheme.typography.titleSmall, color = TK.Navy,
+            Text(item.sourceName, style = MaterialTheme.typography.titleSmall, color = TK.Accent,
                 modifier = Modifier.weight(1f))
             IconButton(onClick = { state.toggleSaved(item.id) }) {
-                Icon(Icons.Bookmark, "Save", tint = if (item.id in state.savedIds) TK.Red else TK.Muted)
+                Icon(Icons.Bookmark, "Save", tint = if (item.id in state.savedIds) TK.Accent else TK.Muted)
             }
             IconButton(onClick = {
                 clipboard.setText(AnnotatedString(
@@ -799,15 +838,13 @@ fun ArticleScreen(state: AppState, item: NewsItem) {
                 context.startActivity(Intent.createChooser(send, "Share article"))
             }) { Icon(Icons.Share, "Share", tint = TK.Muted) }
         }
-        Hairline()
         ListenBar(state, item.title, paragraphs)
-        Hairline()
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
             NetImage(heroImage, Modifier.fillMaxWidth().height(230.dp))
             SelectionContainer {
             Column(Modifier.padding(18.dp)) {
                 Text("${item.category.uppercase()} · ${item.sourceName.uppercase()} · ${timeAgo(item.publishedAt).uppercase()}",
-                    style = MaterialTheme.typography.labelSmall, color = TK.Red)
+                    style = MaterialTheme.typography.labelSmall, color = TK.Accent)
                 Spacer(Modifier.height(8.dp))
                 Text(item.title, style = MaterialTheme.typography.headlineMedium, color = TK.Ink)
                 if (savedAt > 0) {
@@ -830,7 +867,7 @@ fun ArticleScreen(state: AppState, item: NewsItem) {
                     paragraphs.isNotEmpty()) {
                     Text("SUMMARY — full article " +
                         if (loading) "loading below…" else "could not be loaded yet",
-                        style = MaterialTheme.typography.labelSmall, color = TK.Red)
+                        style = MaterialTheme.typography.labelSmall, color = TK.Accent)
                     Spacer(Modifier.height(8.dp))
                 }
                 paragraphs.forEachIndexed { paraIndex, para ->
@@ -855,7 +892,7 @@ fun ArticleScreen(state: AppState, item: NewsItem) {
                                 color = TK.Ink,
                                 modifier = if (speaking) Modifier
                                     .clip(RoundedCornerShape(6.dp))
-                                    .background(Color(0xFFFFF3CD))
+                                    .background(TK.Accent.copy(alpha = 0.14f))
                                     .padding(horizontal = 6.dp, vertical = 3.dp)
                                 else Modifier)
                             Spacer(Modifier.height(14.dp))
@@ -865,7 +902,7 @@ fun ArticleScreen(state: AppState, item: NewsItem) {
                 if (!loading &&
                     paragraphs.sumOf { it.length } < ArticleExtract.FULL_MIN_CHARS) {
                     OutlinedButton(onClick = { retryTick++ }) {
-                        Text("Retry loading full article", color = TK.Navy)
+                        Text("Retry loading full article", color = TK.Accent)
                     }
                     Spacer(Modifier.height(14.dp))
                 }
@@ -892,10 +929,10 @@ fun ArticleScreen(state: AppState, item: NewsItem) {
                                 item.sourceName, item.link)))
                         Toast.makeText(context, "Article copied",
                             Toast.LENGTH_SHORT).show()
-                    }) { Text("Copy article", color = TK.Navy) }
+                    }) { Text("Copy article", color = TK.Accent) }
                     OutlinedButton(onClick = {
                         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(item.link)))
-                    }) { Text("Open original article", color = TK.Navy) }
+                    }) { Text("Open original article", color = TK.Accent) }
                 }
                 Spacer(Modifier.height(30.dp))
             }
@@ -918,25 +955,21 @@ fun AiScreen(state: AppState, onRefresh: () -> Unit) {
         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(AiClassify.categories) { cat ->
-                val sel = cat == category
-                Box(Modifier.clip(RoundedCornerShape(20.dp))
-                    .background(if (sel) TK.Navy else Color.White)
-                    .clickable { category = cat; state.newsCategory = cat }
-                    .padding(horizontal = 16.dp, vertical = 9.dp)) {
-                    Text(cat, color = if (sel) Color.White else TK.Ink,
-                        style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                GlassChip(cat, cat == category) {
+                    category = cat; state.aiCategory = cat
                 }
             }
         }
-        if (state.loadingNews) LinearProgressIndicator(Modifier.fillMaxWidth(), color = TK.Red)
+        if (state.loadingNews) LinearProgressIndicator(Modifier.fillMaxWidth(), color = TK.Accent)
         LazyColumn(Modifier.fillMaxSize(), state = state.aiList) {
             if (category == "All") {
                 item {
                     SelectionContainer {
-                    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)
-                        .clip(RoundedCornerShape(10.dp)).background(TK.Navy).padding(16.dp)) {
+                    GlassCard(Modifier.fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 6.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(16.dp)) {
                         Text("TODAY IN AI", style = MaterialTheme.typography.labelSmall,
-                            color = Color(0xFFB9C9DA))
+                            color = TK.Accent)
                         Spacer(Modifier.height(6.dp))
                         Text(
                             if (digest.totalToday > 0)
@@ -944,22 +977,23 @@ fun AiScreen(state: AppState, onRefresh: () -> Unit) {
                                     "${digest.launchesToday.size} model launch" +
                                     if (digest.launchesToday.size == 1) "" else "es"
                             else "Latest AI updates from the last 24 hours",
-                            color = Color.White,
+                            color = TK.Ink,
                             style = MaterialTheme.typography.titleMedium)
                         if (digest.byCategory.isNotEmpty()) {
                             Spacer(Modifier.height(8.dp))
                             Text(digest.byCategory.entries
                                 .sortedByDescending { it.value }
                                 .joinToString("  ·  ") { "${it.key} ${it.value}" },
-                                color = Color(0xFFB9C9DA),
+                                color = TK.Muted,
                                 style = MaterialTheme.typography.bodySmall)
                         }
                         if (digest.sourcesToday.isNotEmpty()) {
                             Spacer(Modifier.height(4.dp))
                             Text("Sources: ${digest.sourcesToday.joinToString(", ")}",
-                                color = Color(0xFFB9C9DA),
+                                color = TK.Muted,
                                 style = MaterialTheme.typography.bodySmall)
                         }
+                    }
                     }
                     }
                     Spacer(Modifier.height(6.dp))
@@ -981,7 +1015,7 @@ fun AiScreen(state: AppState, onRefresh: () -> Unit) {
                         Text("No AI stories here yet.", color = TK.Muted)
                         Spacer(Modifier.height(12.dp))
                         Button(onClick = onRefresh,
-                            colors = ButtonDefaults.buttonColors(containerColor = TK.Navy)) {
+                            colors = ButtonDefaults.buttonColors(containerColor = TK.Accent)) {
                             Text("Refresh live data")
                         }
                     }
@@ -1016,12 +1050,17 @@ fun MoreScreen(state: AppState) {
         item { SectionHeader("More") }
         items(rows) { (info, action) ->
             val (title, sub, icon) = info
-            Row(Modifier.fillMaxWidth().background(Color.White)
-                .clickable { action() }.padding(horizontal = 16.dp, vertical = 16.dp),
+            GlassCard(
+                modifier = Modifier.fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 6.dp),
+                onClick = action,
+            ) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 16.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(44.dp).clip(RoundedCornerShape(10.dp)).background(TK.ChipBg),
+                Box(Modifier.size(44.dp).clip(RoundedCornerShape(14.dp))
+                    .background(TK.Accent.copy(alpha = 0.12f)),
                     contentAlignment = Alignment.Center) {
-                    Icon(icon, null, tint = TK.Navy, modifier = Modifier.size(24.dp))
+                    Icon(icon, null, tint = TK.Accent, modifier = Modifier.size(24.dp))
                 }
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
@@ -1030,7 +1069,7 @@ fun MoreScreen(state: AppState) {
                 }
                 Text("›", color = TK.Muted, fontSize = 22.sp)
             }
-            Hairline()
+            }
         }
         item {
             Text("TechKura ${BuildConfig.VERSION_NAME} · live data · " +
@@ -1046,15 +1085,45 @@ fun SettingsScreen(state: AppState) {
     val scope = rememberCoroutineScope()
     var checking by remember { mutableStateOf(false) }
     var checkMsg by remember { mutableStateOf<String?>(null) }
-    Column(Modifier.fillMaxSize().background(TK.Bg).verticalScroll(rememberScrollState())) {
-        Row(Modifier.fillMaxWidth().background(Color.White).padding(horizontal = 8.dp, vertical = 6.dp),
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)
+            .glassTintBar(),
             verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { state.popOverlay() }) { Icon(Icons.Back, "Back", tint = TK.Ink) }
+            BarIconButton(Icons.Back, "Back") { state.popOverlay() }
             Text("Settings", style = MaterialTheme.typography.titleLarge, color = TK.Ink)
         }
-        Hairline()
+        SectionHeader("Liquid Glass")
+        GlassCard(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp)) {
+            Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Liquid Glass", style = MaterialTheme.typography.titleSmall, color = TK.Ink)
+                        Text("Translucent glass bars, cards and chips (Android 12+ blur)",
+                            style = MaterialTheme.typography.bodySmall, color = TK.Muted)
+                    }
+                    GlassSwitch(state.glassEnabled, { v ->
+                        state.glassEnabled = v; state.prefs.glassEnabled = v
+                    }, "Liquid Glass on or off")
+                }
+                Spacer(Modifier.height(10.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Glass intensity", style = MaterialTheme.typography.titleSmall,
+                        color = TK.Ink, modifier = Modifier.weight(1f))
+                    Text("${"%.1f".format(state.glassIntensity)}x",
+                        style = MaterialTheme.typography.bodySmall, color = TK.Muted)
+                }
+                GlassSlider(
+                    value = state.glassIntensity,
+                    onValueChange = { v ->
+                        state.glassIntensity = v; state.prefs.glassIntensity = v
+                    },
+                    valueRange = 0.4f..1.6f,
+                )
+            }
+        }
         SectionHeader("Your Topics")
-        Column(Modifier.background(Color.White)) {
+        GlassCard(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp)) {
+            Column(Modifier.fillMaxWidth()) {
             listOf("Phone launches", "AI models", "Android", "Apps", "Reviews", "Gadgets").forEach { topic ->
                 val sel = topic in state.interests
                 Row(Modifier.fillMaxWidth().clickable {
@@ -1065,13 +1134,15 @@ fun SettingsScreen(state: AppState) {
                     verticalAlignment = Alignment.CenterVertically) {
                     Text(topic, style = MaterialTheme.typography.titleMedium,
                         color = TK.Ink, modifier = Modifier.weight(1f))
-                    if (sel) Icon(Icons.Check, null, tint = TK.Red)
+                    if (sel) Icon(Icons.Check, null, tint = TK.Accent)
                 }
                 Hairline()
             }
         }
+        }
         SectionHeader("Listen Voices")
-        Column(Modifier.background(Color.White)) {
+        GlassCard(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp)) {
+            Column(Modifier.fillMaxWidth()) {
             Row(Modifier.fillMaxWidth().clickable { state.push(Overlay.Voices) }
                 .padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically) {
@@ -1084,8 +1155,10 @@ fun SettingsScreen(state: AppState) {
             }
             Hairline()
         }
+        }
         SectionHeader("Update")
-        Column(Modifier.background(Color.White).padding(16.dp)) {
+        GlassCard(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp)) {
+            Column(Modifier.fillMaxWidth().padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("TechKura ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.titleMedium, color = TK.Ink)
@@ -1100,7 +1173,7 @@ fun SettingsScreen(state: AppState) {
                         if (info != null) state.updateInfo = info
                         else checkMsg = "You are on the latest version."
                     }
-                }, colors = ButtonDefaults.buttonColors(containerColor = TK.Navy),
+                }, colors = ButtonDefaults.buttonColors(containerColor = TK.Accent),
                     shape = RoundedCornerShape(8.dp)) {
                     Text(if (checking) "Checking…" else "Check for updates")
                 }
@@ -1118,20 +1191,24 @@ fun SettingsScreen(state: AppState) {
                 }
                 var auto by remember { mutableStateOf(state.prefs.autoCheckUpdate) }
                 Switch(checked = auto, onCheckedChange = { auto = it; state.prefs.autoCheckUpdate = it },
-                    colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = TK.Navy))
+                    colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = TK.Accent))
             }
         }
+        }
         SectionHeader("Recent Features")
-        Column(Modifier.background(Color.White).padding(16.dp)) {
+        GlassCard(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp)) {
+            Column(Modifier.fillMaxWidth().padding(16.dp)) {
             Updater.recentFeatures.forEach { f ->
                 Row(Modifier.padding(vertical = 5.dp)) {
-                    Text("•  ", color = TK.Red, fontWeight = FontWeight.Bold)
+                    Text("•  ", color = TK.Accent, fontWeight = FontWeight.Bold)
                     Text(f, style = MaterialTheme.typography.bodyMedium, color = TK.Ink)
                 }
             }
         }
+        }
         SectionHeader("Notifications")
-        Column(Modifier.background(Color.White).padding(16.dp)) {
+        GlassCard(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp)) {
+            Column(Modifier.fillMaxWidth().padding(16.dp)) {
             @Composable
             fun toggleRow(title: String, sub: String, get: () -> Boolean, set: (Boolean) -> Unit) {
                 var on by remember { mutableStateOf(get()) }
@@ -1143,7 +1220,7 @@ fun SettingsScreen(state: AppState) {
                     }
                     Switch(checked = on, onCheckedChange = { on = it; set(it) },
                         colors = SwitchDefaults.colors(
-                            checkedThumbColor = Color.White, checkedTrackColor = TK.Navy))
+                            checkedThumbColor = Color.White, checkedTrackColor = TK.Accent))
                 }
             }
             val settingsContext = LocalContext.current
@@ -1176,7 +1253,7 @@ fun SettingsScreen(state: AppState) {
                 listOf(2 to "2h", 3 to "3h", 0 to "Off").forEach { (hours, label) ->
                     val sel = newsHours == hours
                     Box(Modifier.padding(start = 6.dp).clip(RoundedCornerShape(16.dp))
-                        .background(if (sel) TK.Navy else TK.ChipBg)
+                        .background(if (sel) TK.Accent.copy(alpha = 0.88f) else GlassTokens.GlassSurface.copy(alpha = GlassTokens.ChipAlpha))
                         .clickable {
                             newsHours = hours
                             state.prefs.newsNotifyHours = hours
@@ -1198,8 +1275,10 @@ fun SettingsScreen(state: AppState) {
             Text("Inbox (bell icon) records alerts even if system notifications are off.",
                 style = MaterialTheme.typography.bodySmall, color = TK.Muted)
         }
+        }
         SectionHeader("Offline Data")
-        Column(Modifier.background(Color.White).padding(16.dp)) {
+        GlassCard(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp)) {
+            Column(Modifier.fillMaxWidth().padding(16.dp)) {
             val offlineAi = state.news.count {
                 it.id in state.offlineBodyIds && AiClassify.isAi(it)
             }
@@ -1219,12 +1298,14 @@ fun SettingsScreen(state: AppState) {
                     state.refreshOfflineStats()
                     state.toast = "Offline data cleared"
                 }, shape = RoundedCornerShape(8.dp)) {
-                    Text("Clear", color = TK.Red)
+                    Text("Clear", color = TK.Accent)
                 }
             }
         }
+        }
         SectionHeader("About Data")
-        Column(Modifier.background(Color.White).padding(16.dp)) {
+        GlassCard(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp)) {
+            Column(Modifier.fillMaxWidth().padding(16.dp)) {
             Text("News and blogs are live data from public tech sources, " +
                 "refreshed on open and saved for offline reading. Upcoming " +
                 "and recently launched phones are found automatically from " +
@@ -1234,6 +1315,7 @@ fun SettingsScreen(state: AppState) {
                 "trending, new, open-source and useful picks, cached " +
                 "offline with last-updated.",
                 style = MaterialTheme.typography.bodyMedium, color = TK.Muted)
+        }
         }
         Spacer(Modifier.height(30.dp))
     }
@@ -1337,8 +1419,8 @@ fun UpdatePopup(state: AppState, info: UpdateInfo) {
                 .fillMaxWidth()
                 .widthIn(max = 560.dp)
                 .heightIn(max = sheetMaxHeight)
-                .clip(RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
-                .background(Color.White)
+                .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
+                .background(GlassTokens.GlassSurface.copy(alpha = GlassTokens.DialogAlpha))
                 .navigationBarsPadding()
                 .padding(horizontal = 20.dp, vertical = 14.dp),
         ) {
@@ -1348,9 +1430,9 @@ fun UpdatePopup(state: AppState, info: UpdateInfo) {
                 .clip(RoundedCornerShape(3.dp)).background(TK.Hairline))
             Spacer(Modifier.height(14.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(46.dp).clip(RoundedCornerShape(12.dp))
-                    .background(TK.ChipBg), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Download, contentDescription = null, tint = TK.Navy,
+                Box(Modifier.size(46.dp).clip(RoundedCornerShape(14.dp))
+                    .background(TK.Accent.copy(alpha = 0.12f)), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Download, contentDescription = null, tint = TK.Accent,
                         modifier = Modifier.size(25.dp))
                 }
                 Spacer(Modifier.width(12.dp))
@@ -1360,21 +1442,22 @@ fun UpdatePopup(state: AppState, info: UpdateInfo) {
                     Text("TechKura v${info.versionName} · you have v${BuildConfig.VERSION_NAME}",
                         style = MaterialTheme.typography.bodyMedium, color = TK.Muted)
                 }
-                Box(Modifier.clip(RoundedCornerShape(8.dp)).background(TK.Red)
+                Box(Modifier.clip(RoundedCornerShape(999.dp)).background(TK.Accent.copy(alpha = 0.88f))
                     .padding(horizontal = 9.dp, vertical = 4.dp)) {
                     Text("v${info.versionName}", color = Color.White,
                         style = MaterialTheme.typography.labelMedium, maxLines = 1)
                 }
             }
             Spacer(Modifier.height(14.dp))
-            Text("What's new", style = MaterialTheme.typography.titleSmall, color = TK.Navy)
+            Text("What's new", style = MaterialTheme.typography.titleSmall, color = TK.Accent)
             Spacer(Modifier.height(8.dp))
             // Only this list scrolls; everything else stays pinned.
             Column(
                 Modifier.fillMaxWidth()
                     .weight(1f, fill = false)
                     .heightIn(max = 300.dp)
-                    .clip(RoundedCornerShape(12.dp)).background(TK.Bg)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(GlassTokens.GlassSurface.copy(alpha = GlassTokens.CardAlpha))
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 14.dp, vertical = 10.dp),
             ) {
@@ -1384,7 +1467,7 @@ fun UpdatePopup(state: AppState, info: UpdateInfo) {
                 }
                 info.features.forEach { f ->
                     Row(Modifier.padding(vertical = 4.dp)) {
-                        Text("•  ", color = TK.Red, fontWeight = FontWeight.Bold)
+                        Text("•  ", color = TK.Accent, fontWeight = FontWeight.Bold)
                         Text(f, style = MaterialTheme.typography.bodyMedium,
                             color = TK.Ink, modifier = Modifier.weight(1f))
                     }
@@ -1394,12 +1477,12 @@ fun UpdatePopup(state: AppState, info: UpdateInfo) {
                 Spacer(Modifier.height(14.dp))
                 if (progress >= 0) {
                     LinearProgressIndicator(progress = { progress / 100f },
-                        modifier = Modifier.fillMaxWidth(), color = TK.Navy)
+                        modifier = Modifier.fillMaxWidth(), color = TK.Accent)
                     Spacer(Modifier.height(6.dp))
                     Text("Downloading update… $progress% (${"%.1f".format(downloadedBytes / 1048576.0)} MB)",
                         style = MaterialTheme.typography.bodyMedium, color = TK.Ink)
                 } else {
-                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = TK.Navy)
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = TK.Accent)
                     Spacer(Modifier.height(6.dp))
                     Text("Downloading update… ${"%.1f".format(downloadedBytes / 1048576.0)} MB",
                         style = MaterialTheme.typography.bodyMedium, color = TK.Ink)
@@ -1412,39 +1495,29 @@ fun UpdatePopup(state: AppState, info: UpdateInfo) {
             }
             Spacer(Modifier.height(16.dp))
             // Full-width stacked primary action — never squeezed.
-            Button(
-                onClick = { updateNow() }, enabled = !downloading,
-                colors = ButtonDefaults.buttonColors(containerColor = TK.Navy),
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp),
-            ) {
-                Text(when {
-                    downloading -> "Downloading…"
+            GlassButton(
+                text = when {
+                    downloading -> "Downloading\u2026"
                     waitingPermission -> "Allow install"
                     else -> "Update now"
-                }, style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-            }
+                },
+                onClick = { updateNow() }, enabled = !downloading,
+                primary = true,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp),
+            )
             Spacer(Modifier.height(10.dp))
             // Equal-weight secondary row; labels wrap, never truncate.
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedButton(
+                GlassButton(
+                    text = "Update later",
                     onClick = { dismissLater() }, enabled = !downloading,
-                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.weight(1f).heightIn(min = 50.dp),
-                ) {
-                    Text("Update later", color = TK.Navy,
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                }
-                OutlinedButton(
+                )
+                GlassButton(
+                    text = "Skip this version",
                     onClick = { skipVersion() }, enabled = !downloading,
-                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.weight(1f).heightIn(min = 50.dp),
-                ) {
-                    Text("Skip this version", color = TK.Muted,
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                }
+                )
             }
             TextButton(
                 onClick = {
@@ -1453,7 +1526,7 @@ fun UpdatePopup(state: AppState, info: UpdateInfo) {
                 },
                 modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
             ) {
-                Text("Download in browser", color = TK.Navy,
+                Text("Download in browser", color = TK.Accent,
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center)
             }
         }

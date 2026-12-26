@@ -37,30 +37,29 @@ import java.util.Locale
 
 @Composable
 fun ScreenTopBar(state: AppState, title: String, actions: @Composable () -> Unit = {}) {
-    Row(Modifier.fillMaxWidth().background(Color.White)
-        .padding(horizontal = 8.dp, vertical = 6.dp),
+    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)
+        .glassTintBar(),
         verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = { state.popOverlay() }) { Icon(Icons.Back, "Back", tint = TK.Ink) }
+        BarIconButton(Icons.Back, "Back") { state.popOverlay() }
         Text(title, style = MaterialTheme.typography.titleLarge, color = TK.Ink,
             modifier = Modifier.weight(1f))
         actions()
     }
-    Hairline()
 }
 
 /** Search built-in phones first; fetch live from the web if not listed. */
 @Composable
 fun NotificationsScreen(state: AppState) {
-    Column(Modifier.fillMaxSize().background(TK.Bg)) {
+    Column(Modifier.fillMaxSize()) {
         ScreenTopBar(state, "Notifications") {
             TextButton(onClick = {
                 state.alerts = state.alerts.map { it.copy(read = true) }
                 state.prefs.saveAlerts(state.alerts)
-            }) { Text("Mark all read", color = TK.Navy) }
+            }) { Text("Mark all read", color = TK.Accent) }
             TextButton(onClick = {
                 state.alerts = emptyList()
                 state.prefs.saveAlerts(emptyList())
-            }) { Text("Clear", color = TK.Red) }
+            }) { Text("Clear", color = TK.Accent) }
         }
         if (state.alerts.isEmpty()) {
             Text("No notifications yet. Latest news, AI model " +
@@ -76,9 +75,10 @@ fun NotificationsScreen(state: AppState) {
                     "news" -> Icons.News
                     else -> Icons.Phone
                 }
-                Row(Modifier.fillMaxWidth()
-                    .background(if (alert.read) Color.White else TK.ChipBg)
-                    .clickable {
+                GlassCard(
+                    modifier = Modifier.fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 6.dp),
+                    onClick = {
                         state.alerts = state.alerts.map {
                             if (it.id == alert.id) it.copy(read = true) else it
                         }
@@ -94,14 +94,17 @@ fun NotificationsScreen(state: AppState) {
                                 }
                             else -> state.goTab(Tab.Home)
                         }
-                    }
+                    },
+                ) {
+                Row(Modifier.fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.Top) {
-                    Box(Modifier.size(42.dp).clip(RoundedCornerShape(10.dp))
-                        .background(if (alert.read) TK.ChipBg else TK.Navy),
+                    Box(Modifier.size(42.dp).clip(RoundedCornerShape(14.dp))
+                        .background(if (alert.read) TK.Accent.copy(alpha = 0.10f)
+                            else TK.Accent.copy(alpha = 0.88f)),
                         contentAlignment = Alignment.Center) {
                         Icon(icon, null,
-                            tint = if (alert.read) TK.Navy else Color.White,
+                            tint = if (alert.read) TK.Accent else Color.White,
                             modifier = Modifier.size(22.dp))
                     }
                     Spacer(Modifier.width(12.dp))
@@ -121,10 +124,10 @@ fun NotificationsScreen(state: AppState) {
                     }
                     if (!alert.read) {
                         Box(Modifier.size(10.dp).clip(RoundedCornerShape(5.dp))
-                            .background(TK.Red))
+                            .background(TK.Accent))
                     }
                 }
-                Hairline()
+                }
             }
         }
     }

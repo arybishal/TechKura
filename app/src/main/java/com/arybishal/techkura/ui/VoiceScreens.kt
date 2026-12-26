@@ -69,16 +69,16 @@ fun VoicesScreen(state: AppState) {
             remember(refreshTick) { VoicePlayer.packInstalled(context, pack) }
         val selectable = VoiceSelection.canSelect(kind, installed, VoicePlayer.abiSupported)
         val isChosen = chosen == kind
-        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(if (isChosen) TK.ChipBg else Color.White)
-            .border(if (isChosen) 2.dp else 1.dp,
-                if (isChosen) TK.Green else TK.ChipBg, RoundedCornerShape(12.dp))
-            .then(if (selectable && !isChosen)
-                Modifier.clickable { use(kind) } else Modifier)
-            .padding(16.dp)) {
+        GlassCard(
+            modifier = Modifier.fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 6.dp)
+                .then(if (isChosen) Modifier.border(2.dp, TK.Green,
+                    RoundedCornerShape(22.dp)) else Modifier),
+            onClick = if (selectable && !isChosen) ({ use(kind) }) else null,
+        ) {
+        Column(Modifier.fillMaxWidth().padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Speaker, null, tint = TK.Navy, modifier = Modifier.size(26.dp))
+                Icon(Icons.Speaker, null, tint = TK.Accent, modifier = Modifier.size(26.dp))
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
                     Text(title, style = MaterialTheme.typography.titleMedium, color = TK.Ink)
@@ -100,13 +100,13 @@ fun VoicesScreen(state: AppState) {
                 pack != null && downloading == kind -> {
                     if (downloadPct >= 0) {
                         LinearProgressIndicator(progress = { downloadPct / 100f },
-                            modifier = Modifier.fillMaxWidth(), color = TK.Navy)
+                            modifier = Modifier.fillMaxWidth(), color = TK.Accent)
                         Spacer(Modifier.height(6.dp))
                         Text("Downloading voice pack… $downloadPct% " +
                             "(${VoiceCatalog.mb(pack.downloadBytes)} total, Wi-Fi recommended)",
                             style = MaterialTheme.typography.bodySmall, color = TK.Muted)
                     } else {
-                        LinearProgressIndicator(Modifier.fillMaxWidth(), color = TK.Navy)
+                        LinearProgressIndicator(Modifier.fillMaxWidth(), color = TK.Accent)
                         Spacer(Modifier.height(6.dp))
                         Text("Installing voice pack…",
                             style = MaterialTheme.typography.bodySmall, color = TK.Muted)
@@ -123,8 +123,8 @@ fun VoicesScreen(state: AppState) {
                                 state.toast = "Voice pack installed and selected — tap Sample"
                             }
                         }
-                    }, colors = ButtonDefaults.buttonColors(containerColor = TK.Navy),
-                        shape = RoundedCornerShape(8.dp),
+                    }, colors = ButtonDefaults.buttonColors(containerColor = TK.Accent),
+                        shape = RoundedCornerShape(999.dp),
                         modifier = Modifier.fillMaxWidth().height(48.dp)) {
                         Text("Download voice pack · ${VoiceCatalog.mb(pack.downloadBytes)}",
                             maxLines = 1)
@@ -139,10 +139,10 @@ fun VoicesScreen(state: AppState) {
                     Button(onClick = { if (!isChosen) use(kind) },
                         enabled = !isChosen,
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = TK.Navy,
+                            containerColor = TK.Accent,
                             disabledContainerColor = TK.Green,
                             disabledContentColor = Color.White),
-                        shape = RoundedCornerShape(8.dp),
+                        shape = RoundedCornerShape(999.dp),
                         modifier = Modifier.fillMaxWidth().height(48.dp)) {
                         if (isChosen) {
                             Icon(Icons.Check, null, tint = Color.White,
@@ -156,19 +156,19 @@ fun VoicesScreen(state: AppState) {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         OutlinedButton(onClick = { sample(kind) },
-                            shape = RoundedCornerShape(8.dp),
+                            shape = RoundedCornerShape(999.dp),
                             modifier = Modifier.weight(1f).height(44.dp)) {
-                            Icon(Icons.Play, null, tint = TK.Navy,
+                            Icon(Icons.Play, null, tint = TK.Accent,
                                 modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Sample", color = TK.Navy, maxLines = 1)
+                            Text("Sample", color = TK.Accent, maxLines = 1)
                         }
                         if (pack != null) OutlinedButton(onClick = {
                             VoicePlayer.deletePack(context, pack); refreshTick++
                             val next = VoiceSelection.afterDelete(kind, chosen)
                             if (next != chosen) use(next)
                             state.toast = "Voice pack deleted"
-                        }, shape = RoundedCornerShape(8.dp),
+                        }, shape = RoundedCornerShape(999.dp),
                             modifier = Modifier.weight(1f).height(44.dp)) {
                             Text("Delete pack", color = TK.Red, maxLines = 1)
                         }
@@ -183,18 +183,16 @@ fun VoicesScreen(state: AppState) {
                 }
             }
         }
+        }
     }
 
-    Column(Modifier.fillMaxSize().background(TK.Bg).verticalScroll(rememberScrollState())) {
-        Row(Modifier.fillMaxWidth().background(Color.White)
-            .padding(horizontal = 8.dp, vertical = 6.dp),
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)
+            .glassTintBar(),
             verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { state.popOverlay() }) {
-                Icon(Icons.Back, "Back", tint = TK.Ink)
-            }
+            BarIconButton(Icons.Back, "Back") { state.popOverlay() }
             Text("Listen Voices", style = MaterialTheme.typography.titleLarge, color = TK.Ink)
         }
-        Hairline()
         Text("Tap a voice card or Use this voice to select it. " +
             "The selected voice reads articles from the Listen button.",
             style = MaterialTheme.typography.bodyMedium, color = TK.Muted,
@@ -202,7 +200,7 @@ fun VoicesScreen(state: AppState) {
         if (VoicePlayer.state == VoicePlayState.PLAYING ||
             VoicePlayer.state == VoicePlayState.LOADING) {
             Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                CircularProgressIndicator(color = TK.Navy, modifier = Modifier.size(18.dp))
+                CircularProgressIndicator(color = TK.Accent, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(10.dp))
                 Text("Playing sample…", color = TK.Muted,
                     style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
@@ -228,8 +226,8 @@ fun VoicesScreen(state: AppState) {
                         Toast.makeText(context,
                             "Open phone Settings > Text-to-speech to download the Indian voice",
                             Toast.LENGTH_LONG).show()
-                }, shape = RoundedCornerShape(8.dp)) {
-                    Text("Download Indian voice", color = TK.Navy)
+                }, shape = RoundedCornerShape(999.dp)) {
+                    Text("Download Indian voice", color = TK.Accent)
                 }
             }
         }
@@ -240,8 +238,9 @@ fun VoicesScreen(state: AppState) {
             Text("Speaker", style = MaterialTheme.typography.labelSmall, color = TK.Muted)
             VoiceCatalog.kokoroSpeakers.forEach { sp ->
                 val sel = speakerId == sp.id
-                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
-                    .background(if (sel) TK.ChipBg else Color.White)
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                    .background(if (sel) TK.Accent.copy(alpha = 0.12f)
+                        else GlassTokens.GlassSurface.copy(alpha = GlassTokens.ChipAlpha))
                     .clickable {
                         speakerId = sp.id; state.prefs.kokoroSpeakerId = sp.id
                         // Picking a speaker also selects Kokoro if ready.
@@ -253,7 +252,7 @@ fun VoicesScreen(state: AppState) {
                         Text(sp.name, style = MaterialTheme.typography.titleSmall, color = TK.Ink)
                         Text(sp.accent, style = MaterialTheme.typography.bodySmall, color = TK.Muted)
                     }
-                    if (sel) Icon(Icons.Check, null, tint = TK.Red)
+                    if (sel) Icon(Icons.Check, null, tint = TK.Accent)
                 }
             }
         }
@@ -285,21 +284,25 @@ fun ListenBar(state: AppState, title: String, paragraphs: List<String>) {
         VoicePlayer.abiSupported) != null
     DisposableEffect(Unit) { onDispose { VoicePlayer.stop() } }
 
-    Column(Modifier.fillMaxWidth().background(TK.ChipBg)
-        .padding(horizontal = 14.dp, vertical = 10.dp)) {
+    GlassPanel(
+        modifier = Modifier.fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        shape = RoundedCornerShape(28.dp),
+    ) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp)) {
         when (VoicePlayer.state) {
             VoicePlayState.PLAYING, VoicePlayState.LOADING -> Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = { VoicePlayer.togglePause() },
-                    colors = ButtonDefaults.buttonColors(containerColor = TK.Navy),
-                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = TK.Accent),
+                    shape = RoundedCornerShape(999.dp),
                     modifier = Modifier.weight(1f).height(52.dp)) {
                     Icon(Icons.Pause, null, tint = Color.White,
                         modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp)); Text("Pause", maxLines = 1)
                 }
                 OutlinedButton(onClick = { VoicePlayer.stop() },
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(999.dp),
                     modifier = Modifier.weight(1f).height(52.dp)) {
                     Icon(Icons.Stop, null, tint = TK.Red, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp)); Text("Stop", color = TK.Red, maxLines = 1)
@@ -308,15 +311,15 @@ fun ListenBar(state: AppState, title: String, paragraphs: List<String>) {
             VoicePlayState.PAUSED -> Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = { VoicePlayer.togglePause() },
-                    colors = ButtonDefaults.buttonColors(containerColor = TK.Navy),
-                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = TK.Accent),
+                    shape = RoundedCornerShape(999.dp),
                     modifier = Modifier.weight(1f).height(52.dp)) {
                     Icon(Icons.Play, null, tint = Color.White,
                         modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp)); Text("Resume", maxLines = 1)
                 }
                 OutlinedButton(onClick = { VoicePlayer.stop() },
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(999.dp),
                     modifier = Modifier.weight(1f).height(52.dp)) {
                     Text("Stop", color = TK.Red, maxLines = 1)
                 }
@@ -326,8 +329,8 @@ fun ListenBar(state: AppState, title: String, paragraphs: List<String>) {
                     else VoicePlayer.speak(context, kind,
                         VoiceCatalog.speaker(state.prefs.kokoroSpeakerId),
                         SpeechText.chunk(paragraphs, title), speed)
-                }, colors = ButtonDefaults.buttonColors(containerColor = TK.Red),
-                shape = RoundedCornerShape(10.dp),
+                }, colors = ButtonDefaults.buttonColors(containerColor = TK.Accent),
+                shape = RoundedCornerShape(999.dp),
                 modifier = Modifier.fillMaxWidth().height(54.dp)) {
                 Icon(Icons.Play, null, tint = Color.White,
                     modifier = Modifier.size(22.dp))
@@ -345,13 +348,7 @@ fun ListenBar(state: AppState, title: String, paragraphs: List<String>) {
             Text("Speed", style = MaterialTheme.typography.labelSmall, color = TK.Muted)
             listOf(0.75f, 1f, 1.25f, 1.5f).forEach { s ->
                 val sel = speed == s
-                Box(Modifier.clip(RoundedCornerShape(14.dp))
-                    .background(if (sel) TK.Navy else Color.White)
-                    .clickable { speed = s; state.prefs.listenSpeed = s }
-                    .padding(horizontal = 11.dp, vertical = 5.dp)) {
-                    Text("${s}x", color = if (sel) Color.White else TK.Ink,
-                        style = MaterialTheme.typography.labelMedium, maxLines = 1)
-                }
+                GlassChip("${s}x", sel) { speed = s; state.prefs.listenSpeed = s }
             }
             Spacer(Modifier.weight(1f))
             TextButton(onClick = { state.push(Overlay.Voices) },
@@ -360,7 +357,7 @@ fun ListenBar(state: AppState, title: String, paragraphs: List<String>) {
                     VoiceEngineKind.GOOGLE -> "Google Indian"
                     VoiceEngineKind.KOKORO -> "Kokoro"
                     VoiceEngineKind.PIPER -> "Piper Alan"
-                }, color = TK.Navy, fontWeight = FontWeight.Bold, maxLines = 1)
+                }, color = TK.Accent, fontWeight = FontWeight.Bold, maxLines = 1)
             }
         }
         if (VoicePlayer.state == VoicePlayState.LOADING) {
@@ -371,5 +368,6 @@ fun ListenBar(state: AppState, title: String, paragraphs: List<String>) {
             Spacer(Modifier.height(6.dp))
             Text(it, style = MaterialTheme.typography.bodySmall, color = TK.Red)
         }
+    }
     }
 }

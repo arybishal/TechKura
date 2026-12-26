@@ -4,34 +4,49 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
-/** Prototype A — Light Editorial lock: white/grey, deep navy masthead, one red accent. */
+/**
+ * TechKura light/white editorial + iPhone Liquid Glass (v2.2.0):
+ * blue accent everywhere, red kept for the logo (and unread badge) only.
+ */
 object TK {
     val Navy = Color(0xFF0E2A47)
     val NavyDark = Color(0xFF0A1F36)
+    val Accent = GlassTokens.Accent
     val Red = Color(0xFFD7263D)
-    val Bg = Color(0xFFF4F5F7)
+    val Bg = Color(0xFFF2F2F7)          // iOS grouped background
     val Card = Color(0xFFFFFFFF)
-    val Ink = Color(0xFF17202B)
-    val Muted = Color(0xFF66727F)
-    val Hairline = Color(0xFFE2E6EB)
+    val Ink = Color(0xFF111114)
+    val Muted = Color(0xFF6E6E76)
+    val Hairline = Color(0x1F000000)
     val ChipBg = Color(0xFFEDF0F4)
     val Green = Color(0xFF1E7B45)
     val Amber = Color(0xFF9A6B00)
 }
 
 @Composable
-fun TechKuraTheme(content: @Composable () -> Unit) {
+fun TechKuraTheme(
+    glassEnabled: Boolean = true,
+    glassIntensity: Float = 1f,
+    content: @Composable () -> Unit,
+) {
+    // Dialogs/sheets/menus inherit glass tint via the color scheme
+    // (separate windows: tint only, never drawBackdrop — kit rule).
+    val glassContainer =
+        GlassTokens.GlassSurface.copy(alpha = GlassTokens.DialogAlpha)
     val scheme = lightColorScheme(
-        primary = TK.Navy, onPrimary = Color.White,
-        secondary = TK.Red, onSecondary = Color.White,
+        primary = TK.Accent, onPrimary = Color.White,
+        secondary = TK.Accent, onSecondary = Color.White,
         background = TK.Bg, onBackground = TK.Ink,
-        surface = TK.Card, onSurface = TK.Ink,
+        surface = glassContainer, onSurface = TK.Ink,
+        surfaceContainer = glassContainer,
+        surfaceContainerHigh = glassContainer,
         surfaceVariant = TK.ChipBg, onSurfaceVariant = TK.Muted,
         outline = TK.Hairline,
     )
@@ -47,5 +62,9 @@ fun TechKuraTheme(content: @Composable () -> Unit) {
         labelMedium = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 12.sp),
         labelSmall = TextStyle(fontWeight = FontWeight.Bold, fontSize = 10.5.sp, letterSpacing = 0.8.sp),
     )
-    MaterialTheme(colorScheme = scheme, typography = type, content = content)
+    CompositionLocalProvider(
+        LocalGlassConfig provides GlassConfig(glassEnabled, glassIntensity)
+    ) {
+        MaterialTheme(colorScheme = scheme, typography = type, content = content)
+    }
 }

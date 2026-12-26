@@ -67,7 +67,7 @@ fun NetImage(url: String?, modifier: Modifier = Modifier, contentScale: ContentS
         Image(b, contentDescription = null, modifier = modifier, contentScale = contentScale)
     } else {
         Box(modifier.background(TK.ChipBg), contentAlignment = Alignment.Center) {
-            Text("TK", color = TK.Navy, fontWeight = FontWeight.ExtraBold,
+            Text("TK", color = TK.Accent, fontWeight = FontWeight.ExtraBold,
                 style = MaterialTheme.typography.titleMedium)
         }
     }
@@ -77,12 +77,12 @@ fun NetImage(url: String?, modifier: Modifier = Modifier, contentScale: ContentS
 fun SectionHeader(title: String, action: String? = null, onAction: (() -> Unit)? = null) {
     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(width = 4.dp, height = 18.dp).background(TK.Red))
+        Box(Modifier.size(width = 4.dp, height = 18.dp).clip(RoundedCornerShape(2.dp)).background(TK.Accent))
         Spacer(Modifier.width(8.dp))
-        Text(title.uppercase(), style = MaterialTheme.typography.labelSmall, color = TK.Navy,
+        Text(title.uppercase(), style = MaterialTheme.typography.labelSmall, color = TK.Ink,
             modifier = Modifier.weight(1f))
         if (action != null && onAction != null) {
-            Text(action, color = TK.Red, style = MaterialTheme.typography.labelMedium,
+            Text(action, color = TK.Accent, style = MaterialTheme.typography.labelMedium,
                 modifier = Modifier.clickable { onAction() }.padding(4.dp))
         }
     }
@@ -96,19 +96,19 @@ fun ScoreBar(label: String, score: Int, modifier: Modifier = Modifier) {
     Column(modifier) {
         Row(Modifier.fillMaxWidth()) {
             Text(label, style = MaterialTheme.typography.bodySmall, color = TK.Muted, modifier = Modifier.weight(1f))
-            Text("$score", style = MaterialTheme.typography.labelMedium, color = TK.Navy)
+            Text("$score", style = MaterialTheme.typography.labelMedium, color = TK.Accent)
         }
         Spacer(Modifier.height(3.dp))
         Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(TK.ChipBg)) {
             Box(Modifier.fillMaxWidth((score / 100f).coerceIn(0f, 1f)).fillMaxHeight()
-                .clip(RoundedCornerShape(3.dp)).background(if (score >= 90) TK.Green else TK.Navy))
+                .clip(RoundedCornerShape(3.dp)).background(if (score >= 90) TK.Green else TK.Accent))
         }
     }
 }
 
 @Composable
 fun ScoreBadge(score: Int) {
-    Box(Modifier.clip(RoundedCornerShape(6.dp)).background(TK.Navy).padding(horizontal = 8.dp, vertical = 4.dp)) {
+    Box(Modifier.clip(RoundedCornerShape(999.dp)).background(TK.Accent.copy(alpha = 0.88f)).padding(horizontal = 8.dp, vertical = 4.dp)) {
         Text("$score", color = Color.White, fontWeight = FontWeight.ExtraBold,
             style = MaterialTheme.typography.titleSmall)
     }
@@ -119,14 +119,7 @@ fun FilterChipRow(options: List<String>, selected: String, onSelect: (String) ->
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         options.forEach { opt ->
-            val sel = opt == selected
-            Box(Modifier.clip(RoundedCornerShape(20.dp))
-                .background(if (sel) TK.Navy else TK.Card)
-                .clickable { onSelect(opt) }
-                .padding(horizontal = 14.dp, vertical = 8.dp)) {
-                Text(opt, color = if (sel) Color.White else TK.Ink,
-                    style = MaterialTheme.typography.labelMedium, maxLines = 1)
-            }
+            GlassChip(opt, opt == selected) { onSelect(opt) }
         }
     }
 }

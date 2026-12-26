@@ -90,16 +90,15 @@ private fun LaunchGroupCard(
     badge: String,
 ) {
     val latest = group.latest
-    Column(
-        Modifier.width(240.dp).clip(RoundedCornerShape(10.dp))
-            .background(Color.White)
-            .clickable { state.push(Overlay.Article(latest)) }
-            .padding(14.dp),
+    GlassCard(
+        modifier = Modifier.width(240.dp),
+        onClick = { state.push(Overlay.Article(latest)) },
     ) {
+    Column(Modifier.fillMaxWidth().padding(14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
                 Modifier.clip(RoundedCornerShape(4.dp))
-                    .background(if (badge == "LAUNCHED") TK.Green else TK.Red)
+                    .background(if (badge == "LAUNCHED") TK.Green else TK.Accent)
                     .padding(horizontal = 6.dp, vertical = 2.dp),
             ) {
                 Text(badge, color = Color.White,
@@ -114,7 +113,7 @@ private fun LaunchGroupCard(
         Spacer(Modifier.height(10.dp))
         if (latest.imageUrl != null) {
             NetImage(latest.imageUrl,
-                Modifier.fillMaxWidth().height(110.dp).clip(RoundedCornerShape(8.dp)))
+                Modifier.fillMaxWidth().height(110.dp).clip(RoundedCornerShape(16.dp)))
             Spacer(Modifier.height(10.dp))
         }
         EllipsisText(group.device, MaterialTheme.typography.titleMedium, 2)
@@ -123,12 +122,12 @@ private fun LaunchGroupCard(
         Spacer(Modifier.height(8.dp))
         Text(
             "${latest.sourceName} · ${timeAgo(latest.publishedAt)}",
-            style = MaterialTheme.typography.bodySmall, color = TK.Navy,
+            style = MaterialTheme.typography.bodySmall, color = TK.Accent,
             fontWeight = FontWeight.Bold,
         )
         Spacer(Modifier.height(8.dp))
         Box(
-            Modifier.clip(RoundedCornerShape(16.dp)).background(TK.Navy)
+            Modifier.clip(RoundedCornerShape(999.dp)).background(TK.Accent.copy(alpha = 0.88f))
                 .clickable { state.push(Overlay.Article(latest)) }
                 .padding(horizontal = 14.dp, vertical = 7.dp),
         ) {
@@ -147,5 +146,6 @@ private fun LaunchGroupCard(
                 )
             }
         }
+    }
     }
 }

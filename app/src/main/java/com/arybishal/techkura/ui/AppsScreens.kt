@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -38,37 +39,34 @@ fun AppsScreen(state: AppState, onRefresh: () -> Unit) {
         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(chips) { chip ->
-                val sel = chip == section
-                Box(Modifier.clip(RoundedCornerShape(20.dp))
-                    .background(if (sel) TK.Navy else Color.White)
-                    .clickable { section = chip; state.appsSection = chip }
-                    .padding(horizontal = 16.dp, vertical = 9.dp)) {
-                    Text(chip, color = if (sel) Color.White else TK.Ink,
-                        style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                GlassChip(chip, chip == section) {
+                    section = chip; state.appsSection = chip
                 }
             }
         }
-        if (state.loadingApps) LinearProgressIndicator(Modifier.fillMaxWidth(), color = TK.Red)
+        if (state.loadingApps) LinearProgressIndicator(Modifier.fillMaxWidth(), color = TK.Accent)
         LazyColumn(Modifier.fillMaxSize(), state = state.appsList) {
             item {
-                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)
-                    .clip(RoundedCornerShape(10.dp)).background(TK.Navy).padding(16.dp)) {
+                GlassCard(Modifier.fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 6.dp)) {
+                Column(Modifier.fillMaxWidth().padding(16.dp)) {
                     Text("APPS DISCOVERY", style = MaterialTheme.typography.labelSmall,
-                        color = Color(0xFFB9C9DA))
+                        color = TK.Accent)
                     Spacer(Modifier.height(6.dp))
                     Text(
                         "Trending, new and open-source Android apps — " +
                             "found live from GitHub, Product Hunt, APKMirror, " +
                             "F-Droid and app blogs.",
-                        color = Color.White,
+                        color = TK.Ink,
                         style = MaterialTheme.typography.titleMedium)
                     Spacer(Modifier.height(6.dp))
                     Text(
                         "${state.apps.size} apps & stories · last updated " +
                             timeAgo(state.prefs.lastAppsRefresh).ifBlank { "—" } +
                             " · works offline from cache",
-                        color = Color(0xFFB9C9DA),
+                        color = TK.Muted,
                         style = MaterialTheme.typography.bodySmall)
+                }
                 }
                 Spacer(Modifier.height(6.dp))
             }
@@ -81,7 +79,7 @@ fun AppsScreen(state: AppState, onRefresh: () -> Unit) {
                             color = TK.Muted)
                         Spacer(Modifier.height(12.dp))
                         Button(onClick = onRefresh,
-                            colors = ButtonDefaults.buttonColors(containerColor = TK.Navy)) {
+                            colors = ButtonDefaults.buttonColors(containerColor = TK.Accent)) {
                             Text("Refresh apps")
                         }
                     }
@@ -106,17 +104,20 @@ fun AppsScreen(state: AppState, onRefresh: () -> Unit) {
 fun AppCard(state: AppState, entry: AppsFeed.AppEntry) {
     val context = LocalContext.current
     val saved = entry.id in state.savedIds
-    Row(Modifier.fillMaxWidth().background(Color.White)
-        .clickable { state.push(Overlay.Article(entry.toNewsItem())) }
-        .padding(horizontal = 16.dp, vertical = 14.dp)) {
+    GlassCard(
+        modifier = Modifier.fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 6.dp),
+        onClick = { state.push(Overlay.Article(entry.toNewsItem())) },
+    ) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp)) {
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(entry.sourceName.uppercase(),
-                    style = MaterialTheme.typography.labelSmall, color = TK.Red)
+                    style = MaterialTheme.typography.labelSmall, color = TK.Accent)
                 entry.badges.forEach { badge ->
                     Spacer(Modifier.width(6.dp))
                     Box(Modifier.clip(RoundedCornerShape(4.dp))
-                        .background(if (badge == "OPEN SOURCE") TK.Green else TK.Red)
+                        .background(if (badge == "OPEN SOURCE") TK.Green else TK.Accent)
                         .padding(horizontal = 6.dp, vertical = 2.dp)) {
                         Text(badge, color = Color.White,
                             style = MaterialTheme.typography.labelSmall, maxLines = 1)
@@ -140,18 +141,18 @@ fun AppCard(state: AppState, entry: AppsFeed.AppEntry) {
             // card itself, no tap-through menus.
             Row(verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Box(Modifier.clip(RoundedCornerShape(16.dp)).background(TK.Navy)
+                Box(Modifier.clip(RoundedCornerShape(999.dp)).background(TK.Accent.copy(alpha = 0.88f))
                     .clickable { state.push(Overlay.Article(entry.toNewsItem())) }
                     .padding(horizontal = 14.dp, vertical = 8.dp)) {
                     Text("Read ›", color = Color.White,
                         style = MaterialTheme.typography.labelMedium, maxLines = 1)
                 }
                 FrontIconButton(Icons.Bookmark, if (saved) "Saved" else "Save",
-                    tint = if (saved) TK.Red else TK.Navy) {
+                    tint = if (saved) TK.Accent else TK.Ink) {
                     state.toggleSaved(entry.id)
                     state.toast = if (saved) "Removed from Saved" else "Saved"
                 }
-                FrontIconButton(Icons.Share, "Share", tint = TK.Navy) {
+                FrontIconButton(Icons.Share, "Share", tint = TK.Ink) {
                     val send = Intent(Intent.ACTION_SEND).apply {
                         type = "text/plain"
                         putExtra(Intent.EXTRA_TEXT, "${entry.title}\n${entry.link}")
@@ -159,7 +160,8 @@ fun AppCard(state: AppState, entry: AppsFeed.AppEntry) {
                     context.startActivity(Intent.createChooser(send, "Share app"))
                 }
                 if (entry.getLink != null) {
-                    Box(Modifier.clip(RoundedCornerShape(16.dp)).background(TK.ChipBg)
+                    Box(Modifier.clip(RoundedCornerShape(999.dp))
+                        .background(GlassTokens.GlassSurface.copy(alpha = GlassTokens.ChipAlpha))
                         .clickable {
                             try {
                                 context.startActivity(
@@ -171,9 +173,9 @@ fun AppCard(state: AppState, entry: AppsFeed.AppEntry) {
                         .padding(horizontal = 12.dp, vertical = 8.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Download, contentDescription = "Get app",
-                                tint = TK.Navy, modifier = Modifier.size(16.dp))
+                                tint = TK.Accent, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(5.dp))
-                            Text(entry.getLabel ?: "Get app", color = TK.Navy,
+                            Text(entry.getLabel ?: "Get app", color = TK.Accent,
                                 style = MaterialTheme.typography.labelMedium, maxLines = 1)
                         }
                     }
@@ -182,17 +184,18 @@ fun AppCard(state: AppState, entry: AppsFeed.AppEntry) {
         }
         if (entry.imageUrl != null) {
             Spacer(Modifier.width(12.dp))
-            NetImage(entry.imageUrl, Modifier.size(72.dp).clip(RoundedCornerShape(14.dp)))
+            NetImage(entry.imageUrl, Modifier.size(72.dp).clip(RoundedCornerShape(16.dp)))
         }
     }
-    Hairline()
+    }
 }
 
 @Composable
 private fun FrontIconButton(
     icon: ImageVector, label: String, tint: Color, onClick: () -> Unit,
 ) {
-    Box(Modifier.size(38.dp).clip(RoundedCornerShape(19.dp)).background(TK.ChipBg)
+    Box(Modifier.size(38.dp).clip(CircleShape)
+        .background(GlassTokens.GlassSurface.copy(alpha = GlassTokens.ChipAlpha))
         .clickable { onClick() }, contentAlignment = Alignment.Center) {
         Icon(icon, contentDescription = label, tint = tint,
             modifier = Modifier.size(19.dp))

@@ -29,17 +29,20 @@ fun SavedScreen(state: AppState) {
                         Icons.Settings) to { state.push(Overlay.Settings) },
                 ).forEach { (info, action) ->
                     val (title, sub, icon) = info
-                    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)
-                        .clip(RoundedCornerShape(10.dp)).background(Color.White)
-                        .clickable { action() }.padding(16.dp),
+                    GlassCard(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                        onClick = action,
+                    ) {
+                    Row(Modifier.fillMaxWidth().padding(16.dp),
                         verticalAlignment = Alignment.CenterVertically) {
-                        Icon(icon, null, tint = TK.Navy)
+                        Icon(icon, null, tint = TK.Accent)
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             Text(title, style = MaterialTheme.typography.titleMedium, color = TK.Ink)
                             Text(sub, style = MaterialTheme.typography.bodySmall, color = TK.Muted)
                         }
                         Text("›", color = TK.Muted)
+                    }
                     }
                 }
             }
