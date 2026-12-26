@@ -25,7 +25,7 @@ data class UpdateInfo(val versionName: String, val features: List<String>, val a
 object Updater {
     const val MANIFEST_URL = "https://api.github.com/repos/arybishal/TechKura/releases/latest"
 
-    val recentFeatures = listOf(
+    val recentFeatures = listOf(         "v2.2.1: layout fixes — Apps badges and GitHub button no longer clipped, cards clean white glass",         "Masthead no longer covers filter chips; Home hero picks a story with a photo, no big TK placeholder",         "Duplicate stories removed: Today in AI and AI lists no longer repeat the top story",
         "v2.2.0: Liquid Glass everywhere — floating glass dock and masthead with real blur and lens edge bend",
         "Glass cards, chips, search, Listen bar, dialogs and update sheet in translucent glass; blue accent, red logo",
         "Settings: Liquid Glass on/off and intensity slider; older Android gets translucent fallback automatically",
