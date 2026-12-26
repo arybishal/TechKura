@@ -102,7 +102,13 @@ class TechKuraTest {
         assertTrue(Updater.httpErrorMessage(404).contains("404"))
         assertTrue(Updater.httpErrorMessage(403).contains("browser"))
         assertTrue(Updater.httpErrorMessage(503).contains("503"))
-        assertTrue(Updater.recentFeatures.first().contains("v2.0.0"))
+        assertTrue(Updater.recentFeatures.first().contains("v2.1.0"))
+        // Update card: skip per version, later = session only, manual always.
+        assertTrue(Updater.shouldShowUpdate("2.2.0", "", false))
+        assertFalse(Updater.shouldShowUpdate("2.2.0", "2.2.0", false))
+        assertTrue(Updater.shouldShowUpdate("2.3.0", "2.2.0", false))
+        assertFalse(Updater.shouldShowUpdate("2.2.0", "", true))
+        assertTrue(Updater.shouldShowUpdate("2.2.0", "2.2.0", true, manual = true))
     }
 
     /** Regression v1.2.0: back closed the app from any screen. */
@@ -316,7 +322,7 @@ class TechKuraTest {
 
 
     @Test fun allIconsBuildWithoutCrash() {
-        val icons = listOf(Icons.Home, Icons.News, Icons.Spark, Icons.Phone, Icons.Compare, Icons.Settings, Icons.Search, Icons.Bell, Icons.Back, Icons.Bookmark, Icons.Share, Icons.Copy, Icons.Refresh, Icons.Play, Icons.Pause, Icons.Stop)
+        val icons = listOf(Icons.Home, Icons.News, Icons.Spark, Icons.Phone, Icons.Compare, Icons.Settings, Icons.Search, Icons.Bell, Icons.Back, Icons.Bookmark, Icons.Share, Icons.Copy, Icons.Refresh, Icons.Play, Icons.Pause, Icons.Stop, Icons.Apps, Icons.External, Icons.Download)
         assertTrue(icons.all { it.viewportWidth > 0f })
     }
 
@@ -377,5 +383,62 @@ class TechKuraTest {
         assertEquals(groups.size, decoded.size)
         assertEquals(groups.sumOf { it.stories.size },
             decoded.sumOf { it.stories.size })
+    }
+
+    @Test fun appsFeedClassifiesParsesAndDedupes() {
+        // Blog classification: app stories in, general tech/deals out.
+        assertTrue(AppsFeed.OPEN_SOURCE in AppsFeed.classify(
+            "13 Open Source Android Apps I Discovered This Year", "",
+            AppsFeed.OPEN_SOURCE, dedicated = false))
+        assertTrue(AppsFeed.USEFUL in AppsFeed.classify(
+            "MiXplorer is the best free Files by Google alternative", "android app",
+            AppsFeed.USEFUL, dedicated = true))
+        assertTrue(AppsFeed.classify(
+            "Galaxy S27 Ultra leak reveals camera specs", "smartphone",
+            AppsFeed.BLOGS, dedicated = false).isEmpty())
+        assertTrue(AppsFeed.classify(
+            "Friday Android app deals and freebies", "discount",
+            AppsFeed.BLOGS, dedicated = true).isEmpty())
+        // Get-it link extraction from raw feed HTML.
+        assertEquals("Google Play", AppsFeed.extractGetLink(
+            "<a href=\"https://play.google.com/store/apps/details?id=com.example.app\">Get</a>")?.second)
+        assertEquals("F-Droid", AppsFeed.extractGetLink(
+            "https://f-droid.org/packages/org.example.app/")?.second)
+        // GitHub search JSON -> entry with real stars, badges, get link.
+        val now = System.currentTimeMillis()
+        val gh = AppsFeed.parseGitHub(
+            "{\"items\":[{\"full_name\":\"dev/CoolApp\",\"name\":\"CoolApp\"," +
+            "\"description\":\"Offline notes app for Android\",\"stargazers_count\":2500," +
+            "\"created_at\":\"2026-11-01T00:00:00Z\",\"pushed_at\":\"2026-12-24T00:00:00Z\"," +
+            "\"language\":\"Kotlin\",\"homepage\":\"https://f-droid.org/packages/dev.cool\"," +
+            "\"html_url\":\"https://github.com/dev/CoolApp\"," +
+            "\"license\":{\"spdx_id\":\"GPL-3.0\"},\"topics\":[\"android-app\"]," +
+            "\"owner\":{\"avatar_url\":\"https://example.com/a.png\"}}]}",
+            AppsFeed.TRENDING, now)
+        assertEquals(1, gh.size)
+        assertTrue(AppsFeed.OPEN_SOURCE in gh[0].sections)
+        assertEquals("F-Droid", gh[0].getLabel)
+        assertTrue(gh[0].summary.contains("Offline notes"))
+        // Hacker News parse.
+        val hn = AppsFeed.parseHackerNews(
+            "{\"hits\":[{\"objectID\":\"42\",\"title\":\"Show HN: Tiny Android app\"," +
+            "\"url\":\"https://example.com/tiny\",\"points\":55,\"num_comments\":9," +
+            "\"created_at_i\":" + (now / 1000) + ",\"story_text\":\"hello\"}]}", now)
+        assertEquals(1, hn.size)
+        assertTrue(AppsFeed.TRENDING in hn[0].sections)
+        // Dedupe merges sections by canonical link; cache round-trips.
+        val dup = gh[0].copy(sections = setOf(AppsFeed.USEFUL), score = 1)
+        val merged = AppsFeed.dedupe(listOf(gh[0], dup, hn[0]), now)
+        assertEquals(2, merged.size)
+        val cool = merged.first { it.link.contains("CoolApp") }
+        assertTrue(AppsFeed.USEFUL in cool.sections)
+        assertTrue(AppsFeed.TRENDING in cool.sections)
+        val decoded = AppsFeed.decode(AppsFeed.encode(merged))
+        assertEquals(merged.size, decoded.size)
+        assertEquals(cool.sections, decoded.first { it.link.contains("CoolApp") }.sections)
+        // Sources are all https and sections complete.
+        assertTrue(AppsFeed.feeds.all { it.source.feedUrl.startsWith("https://") })
+        assertEquals(5, AppsFeed.sections.size)
+        assertEquals(3, AppsFeed.githubQueries(now).size)
     }
 }
