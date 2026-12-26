@@ -25,16 +25,20 @@ data class UpdateInfo(val versionName: String, val features: List<String>, val a
 object Updater {
     const val MANIFEST_URL = "https://api.github.com/repos/arybishal/TechKura/releases/latest"
 
-    val recentFeatures = listOf(         "v2.1.0: new Apps tab — trending, new, open-source and useful Android apps, found live",         "Apps automation: GitHub, Product Hunt, APKMirror, F-Droid and app blogs searched on open and in background, cached offline",         "App cards with front save/share/get-app icons, badges, source and date; search and Saved include apps",         "Update card on open: version + features with Update now, Update later and Skip this version",
-        "v2.0.0: pricing removed completely — TechKura is now Home, News and AI only",
-        "Phones and Compare tabs removed — fully news and blogs focused",
+    val recentFeatures = listOf(
+        "v2.1.0: new Apps tab \u2014 trending, new, open-source and useful Android apps, found live",
+        "Apps automation: GitHub, Product Hunt, APKMirror, F-Droid and app blogs searched on open and in background, cached offline",
+        "App cards with front save/share/get-app icons, badges, source and date; search and Saved include apps",
+        "Update card on open: version + features with Update now, Update later and Skip this version",
+        "v2.0.0: pricing removed completely \u2014 TechKura is now Home, News and AI only",
+        "Phones and Compare tabs removed \u2014 fully news and blogs focused",
         "Upcoming Launches are automatic: live tech news searched for leaks, rumours and teasers, grouped by phone",
-        "Recently Launched is automatic too — no outdated coming-soon list ever",
+        "Recently Launched is automatic too \u2014 no outdated coming-soon list ever",
         "AI tab now pulls 21 verified AI sources: OpenAI, DeepMind, Hugging Face, Wired AI, MarkTechPost, Unite.AI, Synced and more",
         "Full articles fixed: stronger extraction plus AMP fallback, stories open complete instead of summaries",
-        "Listen to news: 3 voices — Google Indian English, Kokoro offline, Piper offline",
+        "Listen to news: 3 voices \u2014 Google Indian English, Kokoro offline, Piper offline",
         "Offline 300 tech + 300 AI full articles with images, copyable text",
-        "Latest-news notifications every 2h/3h with quiet hours"
+        "Latest-news notifications every 2h/3h with quiet hours",
     )
 
     suspend fun check(): UpdateInfo? = withContext(Dispatchers.IO) {
@@ -138,6 +142,15 @@ object Updater {
     } catch (_: Exception) { false }
 
     // ---- pure helpers (unit-tested) ----
+
+    /** Auto-check card visibility: hidden for a skipped version and
+     *  after "Update later" in this session (re-asks next open);
+     *  a manual Settings check always shows it. */
+    fun shouldShowUpdate(
+        versionName: String, skippedVersion: String,
+        dismissedThisSession: Boolean, manual: Boolean = false,
+    ): Boolean = manual ||
+        (versionName != skippedVersion && !dismissedThisSession)
 
     fun isRedirect(code: Int): Boolean = code in intArrayOf(301, 302, 303, 307, 308)
 
