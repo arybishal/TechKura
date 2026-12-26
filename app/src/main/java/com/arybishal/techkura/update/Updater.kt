@@ -25,7 +25,7 @@ data class UpdateInfo(val versionName: String, val features: List<String>, val a
 object Updater {
     const val MANIFEST_URL = "https://api.github.com/repos/arybishal/TechKura/releases/latest"
 
-    val recentFeatures = listOf(
+    val recentFeatures = listOf(         "v2.1.0: new Apps tab — trending, new, open-source and useful Android apps, found live",         "Apps automation: GitHub, Product Hunt, APKMirror, F-Droid and app blogs searched on open and in background, cached offline",         "App cards with front save/share/get-app icons, badges, source and date; search and Saved include apps",         "Update card on open: version + features with Update now, Update later and Skip this version",
         "v2.0.0: pricing removed completely — TechKura is now Home, News and AI only",
         "Phones and Compare tabs removed — fully news and blogs focused",
         "Upcoming Launches are automatic: live tech news searched for leaks, rumours and teasers, grouped by phone",
