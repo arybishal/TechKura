@@ -13,6 +13,15 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putBoolean("onboarded", v).apply()
 
 
+    /** Liquid Glass (v2.2.0): on/off kill-switch + intensity 0.4x-1.6x. */
+    var glassEnabled: Boolean
+        get() = sp.getBoolean("glass_enabled", true)
+        set(v) = sp.edit().putBoolean("glass_enabled", v).apply()
+
+    var glassIntensity: Float
+        get() = sp.getFloat("glass_intensity", 1f).coerceIn(0.4f, 1.6f)
+        set(v) = sp.edit().putFloat("glass_intensity", v.coerceIn(0.4f, 1.6f)).apply()
+
     var autoCheckUpdate: Boolean
         get() = sp.getBoolean("auto_update", true)
         set(v) = sp.edit().putBoolean("auto_update", v).apply()
