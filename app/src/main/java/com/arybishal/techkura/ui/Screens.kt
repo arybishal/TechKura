@@ -17,6 +17,7 @@ import androidx.compose.ui.unit.dp
 @Composable
 fun SavedScreen(state: AppState) {
     val savedNews = state.news.filter { it.id in state.savedIds }
+    val savedApps = state.apps.filter { it.id in state.savedIds }
     LazyColumn(Modifier.fillMaxSize(), state = state.savedList) {
         item { ScreenTopBar(state, "Saved") }
         item {
@@ -43,9 +44,13 @@ fun SavedScreen(state: AppState) {
                 }
             }
         }
+        if (savedApps.isNotEmpty()) {
+            item { SectionHeader("Saved Apps") }
+            items(savedApps, key = { it.id }) { entry -> AppCard(state, entry) }
+        }
         item { SectionHeader("Saved Articles") }
-        if (savedNews.isEmpty()) item {
-            Text("No saved articles yet. Tap the bookmark icon inside any article.",
+        if (savedNews.isEmpty() && savedApps.isEmpty()) item {
+            Text("Nothing saved yet. Tap the bookmark icon on any article or app card.",
                 color = TK.Muted, modifier = Modifier.padding(horizontal = 16.dp))
         }
         items(savedNews, key = { it.id }) { item -> NewsRow(state, item) }

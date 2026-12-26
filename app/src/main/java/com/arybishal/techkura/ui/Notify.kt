@@ -20,6 +20,7 @@ import com.arybishal.techkura.data.NewsNotify
 import com.arybishal.techkura.data.OfflinePrefetch
 import com.arybishal.techkura.data.Prefs
 import com.arybishal.techkura.data.LaunchFeed
+import com.arybishal.techkura.data.AppsFeed
 import java.util.Calendar
 import kotlin.concurrent.thread
 
@@ -111,6 +112,7 @@ fun runNewsCheck(context: Context, force: Boolean = false): List<AlertItem> {
     }
     val items = OfflinePrefetch.fetchAndCacheNews(prefs)
     try { LaunchFeed.refresh(prefs) } catch (_: Exception) { }
+    try { AppsFeed.refresh(prefs) } catch (_: Exception) { }
     OfflinePrefetch.prefetchBodiesAndImages(prefs, items)
     prefs.lastNewsNotifyCheck = now
     val seen = prefs.notifiedNewsIds()

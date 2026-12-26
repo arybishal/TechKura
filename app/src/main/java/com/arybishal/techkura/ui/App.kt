@@ -45,7 +45,8 @@ import kotlinx.coroutines.withContext
 
 enum class Tab(val label: String, val icon: ImageVector) {
     Home("Home", Icons.Home), News("News", Icons.News),
-    AI("AI", Icons.Spark), More("More", Icons.Settings)
+    AI("AI", Icons.Spark), Apps("Apps", Icons.Apps),
+    More("More", Icons.Settings)
 }
 
 sealed interface Overlay {
@@ -77,6 +78,7 @@ class AppState(val prefs: Prefs) {
     val homeList = LazyListState()
     val aiList = LazyListState()
     val newsList = LazyListState()
+    val appsList = LazyListState()
     val moreList = LazyListState()
     val notificationsList = LazyListState()
     val savedList = LazyListState()
@@ -84,11 +86,14 @@ class AppState(val prefs: Prefs) {
     val compareScroll = ScrollState(0)
     var newsCategory by mutableStateOf("All")
     var aiCategory by mutableStateOf("All")
+    var appsSection by mutableStateOf("All")
     var news by mutableStateOf<List<NewsItem>>(prefs.cachedNews())
     var loadingNews by mutableStateOf(false)
     var newsError by mutableStateOf<String?>(null)
     var savedIds by mutableStateOf(prefs.savedArticles())
     var updateInfo by mutableStateOf<UpdateInfo?>(null)
+    /** "Update later" pressed: no re-ask this session, ask next open. */
+    var updateDismissedThisSession by mutableStateOf(false)
     var toast by mutableStateOf<String?>(null)
     var offlineBodyIds by mutableStateOf<Set<String>>(prefs.cachedBodies().keys)
     var offlineBytes by mutableStateOf(prefs.offlineCacheBytes())
@@ -96,6 +101,8 @@ class AppState(val prefs: Prefs) {
     var prefetchingBodies by mutableStateOf(false)
     var alerts by mutableStateOf(prefs.alerts())
     var launchGroups by mutableStateOf(prefs.cachedLaunchGroups())
+    var apps by mutableStateOf(prefs.cachedApps())
+    var loadingApps by mutableStateOf(false)
     val unreadAlerts: Int get() = Alerts.unreadCount(alerts)
 
     fun refreshAlerts() { alerts = prefs.alerts() }
@@ -123,6 +130,7 @@ suspend fun fetchNews(state: AppState, context: android.content.Context? = null)
         }
         if (groups.isNotEmpty()) state.launchGroups = groups
     }
+    launch { fetchApps(state) }
     if (merged.isEmpty()) {
         state.newsError = "Could not load live news. Check internet and pull refresh."
     }
@@ -140,6 +148,22 @@ suspend fun fetchNews(state: AppState, context: android.content.Context? = null)
             state.refreshAlerts()
             state.refreshOfflineStats()
         }
+    }
+}
+
+/** Refresh Apps discovery (live sources, cached offline). Stale
+ *  check lives in AppsFeed.refresh; force bypasses it. */
+suspend fun fetchApps(state: AppState, force: Boolean = false) {
+    if (state.loadingApps) return
+    state.loadingApps = true
+    try {
+        val entries = withContext(Dispatchers.IO) {
+            try { AppsFeed.refresh(state.prefs, force) }
+            catch (_: Exception) { state.apps }
+        }
+        if (entries.isNotEmpty()) state.apps = entries
+    } finally {
+        state.loadingApps = false
     }
 }
 
@@ -169,6 +193,20 @@ suspend fun generateNewsAlerts(state: AppState) {
             body = group.latest.title,
             createdAt = group.latestAt, targetId = group.latest.id,
         )
+    }
+    if (state.prefs.notifyApps) {
+        AppsFeed.inSection(state.apps, AppsFeed.TRENDING)
+            .filter { it.publishedAt >= now - 72L * 3600 * 1000 }
+            .take(3)
+            .forEach { entry ->
+                incoming += AlertItem(
+                    id = "app-${entry.id}", key = "app:${entry.id}",
+                    type = "app",
+                    title = "Trending app",
+                    body = entry.title,
+                    createdAt = entry.publishedAt, targetId = entry.id,
+                )
+            }
     }
     if (incoming.isNotEmpty()) {
         withContext(Dispatchers.IO) { state.prefs.addAlerts(incoming) }
@@ -233,8 +271,11 @@ fun TechKuraApp(open: String = "", articleId: String = "") {
             if (state.prefs.autoCheckUpdate) {
                 launch {
                     val info = Updater.check()
-                    state.updateInfo = info
-                    if (info != null && state.prefs.notifyUpdate) {
+                    val showCard = info != null && Updater.shouldShowUpdate(
+                        info.versionName, state.prefs.skippedUpdateVersion,
+                        state.updateDismissedThisSession)
+                    if (showCard) state.updateInfo = info
+                    if (info != null && showCard && state.prefs.notifyUpdate) {
                         val alert = AlertItem(
                             id = "update-${info.versionName}",
                             key = "update:${info.versionName}",
@@ -274,6 +315,7 @@ fun TechKuraApp(open: String = "", articleId: String = "") {
                                 Tab.Home -> HomeScreen(state) { scope.launch { fetchNews(state, context) } }
                                 Tab.AI -> AiScreen(state) { scope.launch { fetchNews(state, context) } }
                                 Tab.News -> NewsScreen(state) { scope.launch { fetchNews(state, context) } }
+                                Tab.Apps -> AppsScreen(state) { scope.launch { fetchApps(state, force = true) } }
                                 Tab.More -> MoreScreen(state)
                             }
                         }
@@ -312,7 +354,7 @@ fun Masthead(state: AppState, onRefresh: () -> Unit) {
             Column(Modifier.weight(1f)) {
                 Text("TechKura", color = TK.Ink, fontFamily = FontFamily.Serif,
                     fontWeight = FontWeight.ExtraBold, fontSize = 25.sp, lineHeight = 27.sp)
-                Text("TECH · AI · PHONES · LAUNCHES", color = TK.Muted,
+                Text("TECH · AI · APPS · LAUNCHES", color = TK.Muted,
                     style = MaterialTheme.typography.labelSmall)
             }
             IconButton(onClick = { state.push(Overlay.Search) }) {
@@ -338,9 +380,9 @@ fun Masthead(state: AppState, onRefresh: () -> Unit) {
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.clip(RoundedCornerShape(20.dp)).background(TK.ChipBg)
-                .clickable { state.goTab(Tab.News) }
+                .clickable { state.goTab(Tab.Apps) }
                 .padding(horizontal = 12.dp, vertical = 6.dp)) {
-                Text("Live launches  ▾",
+                Text("Trending apps  ▾",
                     color = TK.Navy, style = MaterialTheme.typography.labelMedium)
             }
             Spacer(Modifier.width(10.dp))
@@ -368,6 +410,11 @@ fun SearchScreen(state: AppState) {
         it.title.contains(q, true) || it.summary.contains(q, true) ||
             it.sourceName.contains(q, true) || it.category.contains(q, true)
     }.take(40)
+    val appHits = if (q.isBlank()) emptyList() else state.apps.filter {
+        it.title.contains(q, true) || it.summary.contains(q, true) ||
+            it.sourceName.contains(q, true) ||
+            it.sections.any { sec -> sec.contains(q, true) }
+    }.take(30)
     Column(Modifier.fillMaxSize().background(TK.Bg)) {
         Row(Modifier.fillMaxWidth().background(Color.White)
             .padding(horizontal = 8.dp, vertical = 6.dp),
@@ -377,7 +424,7 @@ fun SearchScreen(state: AppState) {
             }
             OutlinedTextField(
                 value = query, onValueChange = { query = it },
-                placeholder = { Text("Search news and AI…") },
+                placeholder = { Text("Search news, AI and apps…") },
                 leadingIcon = { Icon(Icons.Search, null, tint = TK.Muted) },
                 singleLine = true,
                 modifier = Modifier.weight(1f).padding(end = 8.dp),
@@ -396,11 +443,15 @@ fun SearchScreen(state: AppState) {
                         modifier = Modifier.padding(20.dp))
                 }
             }
+            if (appHits.isNotEmpty()) {
+                item { SectionHeader("Apps") }
+                items(appHits, key = { it.id }) { entry -> AppCard(state, entry) }
+            }
             if (newsHits.isNotEmpty()) {
                 item { SectionHeader("News") }
                 items(newsHits) { item -> NewsRow(state, item) }
             }
-            if (q.isNotBlank() && newsHits.isEmpty()) {
+            if (q.isNotBlank() && newsHits.isEmpty() && appHits.isEmpty()) {
                 item {
                     Text("Nothing found for \"$q\" in saved stories.",
                         color = TK.Muted, modifier = Modifier.padding(20.dp))
@@ -438,13 +489,14 @@ fun Onboarding(state: AppState) {
         Triple("Tech & AI News", "Live headlines from GSMArena, Android Authority, Gadgets 360, The Verge and more — full articles readable inside the app.", Icons.News),
         Triple("AI Updates Daily", "Model launches, research and tools from OpenAI, DeepMind, Hugging Face and many more AI sources.", Icons.Spark),
         Triple("Live Phone Launches", "Upcoming and just-launched phones found automatically from live tech news — never an outdated list.", Icons.Phone),
+        Triple("Trending Apps", "New, trending and open-source Android apps found live from GitHub, Product Hunt, F-Droid and app blogs.", Icons.Apps),
     )
     Column(Modifier.fillMaxSize().background(Color.White).statusBarsPadding().navigationBarsPadding()
         .padding(24.dp)) {
         Image(painterResource(R.drawable.logo_full), contentDescription = "TechKura logo",
             modifier = Modifier.size(150.dp).clip(RoundedCornerShape(20.dp)))
         Spacer(Modifier.height(28.dp))
-        if (page < 3) {
+        if (page < slides.size) {
             val (title, body, icon) = slides[page]
             Box(Modifier.size(84.dp).clip(RoundedCornerShape(16.dp)).background(TK.ChipBg),
                 contentAlignment = Alignment.Center) {
@@ -460,7 +512,7 @@ fun Onboarding(state: AppState) {
             Text("Pick your topics. TechKura will surface these first. You can change them anytime in Settings.",
                 style = MaterialTheme.typography.bodyLarge, color = TK.Muted)
             Spacer(Modifier.height(20.dp))
-            listOf("Phone launches", "AI models", "Android", "Reviews", "Gadgets").forEach { topic ->
+            listOf("Phone launches", "AI models", "Android", "Apps", "Reviews", "Gadgets").forEach { topic ->
                 val sel = topic in picked
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
                     .background(if (sel) TK.ChipBg else Color.White)
@@ -476,20 +528,20 @@ fun Onboarding(state: AppState) {
         }
         Spacer(Modifier.weight(1f))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-            repeat(4) { i ->
+            repeat(slides.size + 1) { i ->
                 Box(Modifier.padding(horizontal = 3.dp).size(width = if (i == page) 22.dp else 8.dp, height = 8.dp)
                     .clip(RoundedCornerShape(4.dp)).background(if (i == page) TK.Red else TK.Hairline))
             }
         }
         Spacer(Modifier.height(20.dp))
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            if (page < 3) {
+            if (page < slides.size) {
                 TextButton(onClick = { page = 3 }) { Text("Skip", color = TK.Muted) }
             }
             Spacer(Modifier.weight(1f))
             Button(
                 onClick = {
-                    if (page < 3) page++
+                    if (page < slides.size) page++
                     else {
                         state.updateInterests(picked)
                         state.prefs.onboarded = true
@@ -499,7 +551,7 @@ fun Onboarding(state: AppState) {
                 colors = ButtonDefaults.buttonColors(containerColor = TK.Navy),
                 shape = RoundedCornerShape(8.dp),
                 modifier = Modifier.height(50.dp).widthIn(min = 150.dp),
-            ) { Text(if (page < 3) "Next" else "Get Started", fontWeight = FontWeight.Bold) }
+            ) { Text(if (page < slides.size) "Next" else "Get Started", fontWeight = FontWeight.Bold) }
         }
     }
 }
@@ -630,6 +682,7 @@ fun HomeScreen(state: AppState, onRefresh: () -> Unit) {
         }
         item { UpcomingLaunchesSection(state) }
         item { RecentlyLaunchedSection(state) }
+        item { TrendingAppsSection(state) }
         item { SectionHeader("Latest News", "See all") { state.goTab(Tab.News) } }
         items(news.drop(1).take(12), key = { it.id }) { item -> NewsRow(state, item) }
         item {
@@ -1002,7 +1055,7 @@ fun SettingsScreen(state: AppState) {
         Hairline()
         SectionHeader("Your Topics")
         Column(Modifier.background(Color.White)) {
-            listOf("Phone launches", "AI models", "Android", "Reviews", "Gadgets").forEach { topic ->
+            listOf("Phone launches", "AI models", "Android", "Apps", "Reviews", "Gadgets").forEach { topic ->
                 val sel = topic in state.interests
                 Row(Modifier.fillMaxWidth().clickable {
                         state.updateInterests(
@@ -1138,6 +1191,8 @@ fun SettingsScreen(state: AppState) {
             }
             toggleRow("AI launch alerts", "New AI model launches in your inbox",
                 { state.prefs.notifyAi }, { state.prefs.notifyAi = it })
+            toggleRow("Trending apps alerts", "New trending apps in your inbox (off by default)",
+                { state.prefs.notifyApps }, { state.prefs.notifyApps = it })
             toggleRow("App update alerts", "When a new TechKura version is available",
                 { state.prefs.notifyUpdate }, { state.prefs.notifyUpdate = it })
             Text("Inbox (bell icon) records alerts even if system notifications are off.",
@@ -1174,13 +1229,31 @@ fun SettingsScreen(state: AppState) {
                 "refreshed on open and saved for offline reading. Upcoming " +
                 "and recently launched phones are found automatically from " +
                 "live launch news and grouped by device, with source and " +
-                "date on every card.",
+                "date on every card. Apps are found live from GitHub, " +
+                "Product Hunt, APKMirror, F-Droid and app blogs — " +
+                "trending, new, open-source and useful picks, cached " +
+                "offline with last-updated.",
                 style = MaterialTheme.typography.bodyMedium, color = TK.Muted)
         }
         Spacer(Modifier.height(30.dp))
     }
 }
 
+/**
+ * Update card (v2.1.0): bottom-sheet style, anchored to the bottom
+ * on every screen size. Layout rules so nothing ever clips:
+ *  - sheet width = screen width (capped 560dp on tablets), height
+ *    capped at 86% of the screen via BoxWithConstraints;
+ *  - features list is the only scrolling part (weight + height cap),
+ *    title/progress/buttons always stay visible;
+ *  - buttons are stacked full-width (Update now), then Later and
+ *    Skip this version share a row with equal weight and wrapping
+ *    centred text — labels never squeeze or truncate, even at
+ *    large font scales;
+ *  - navigation-bar padding keeps it clear of the gesture bar.
+ * "Update later" dismisses for this session only (re-asks next
+ * open); "Skip this version" persists per version in Prefs.
+ */
 @Composable
 fun UpdatePopup(state: AppState, info: UpdateInfo) {
     val context = LocalContext.current
@@ -1192,6 +1265,17 @@ fun UpdatePopup(state: AppState, info: UpdateInfo) {
     var isError by remember { mutableStateOf(false) }
     var waitingPermission by remember { mutableStateOf(false) }
 
+    fun dismissLater() {
+        if (downloading) return
+        state.updateDismissedThisSession = true
+        state.updateInfo = null
+    }
+    fun skipVersion() {
+        if (downloading) return
+        state.prefs.skippedUpdateVersion = info.versionName
+        state.updateInfo = null
+        state.toast = "v${info.versionName} skipped — manual check in Settings still works"
+    }
     fun startDownload() {
         if (downloading) return
         downloading = true; progress = -1; downloadedBytes = 0L
@@ -1208,6 +1292,19 @@ fun UpdatePopup(state: AppState, info: UpdateInfo) {
                 status = result.message; isError = true
             }
         }
+    }
+    fun updateNow() {
+        if (!Updater.canInstall(context)) {
+            waitingPermission = true
+            status = "Android needs your permission first: allow TechKura to " +
+                "install updates on the next screen. Download starts automatically when you come back."
+            isError = false
+            if (!Updater.openInstallPermissionSettings(context)) {
+                waitingPermission = false
+                status = "Could not open install-permission settings. Use Download in browser."
+                isError = true
+            }
+        } else startDownload()
     }
 
     // Auto-resume: user returns from "Allow install" settings -> start download.
@@ -1228,71 +1325,137 @@ fun UpdatePopup(state: AppState, info: UpdateInfo) {
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
+    BackHandler(enabled = !downloading) { dismissLater() }
 
-    AlertDialog(
-        onDismissRequest = { if (!downloading) state.updateInfo = null },
-        title = { Text("Update available — v${info.versionName}") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text("Recent features:", fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(8.dp))
-                info.features.forEach { f -> Text("•  $f", style = MaterialTheme.typography.bodyMedium) }
-                if (downloading) {
-                    Spacer(Modifier.height(14.dp))
-                    if (progress >= 0) {
-                        LinearProgressIndicator(progress = { progress / 100f },
-                            modifier = Modifier.fillMaxWidth(), color = TK.Navy)
-                        Spacer(Modifier.height(6.dp))
-                        Text("Downloading update… $progress% (${"%.1f".format(downloadedBytes / 1048576.0)} MB)",
-                            style = MaterialTheme.typography.bodyMedium)
-                    } else {
-                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = TK.Navy)
-                        Spacer(Modifier.height(6.dp))
-                        Text("Downloading update… ${"%.1f".format(downloadedBytes / 1048576.0)} MB",
-                            style = MaterialTheme.typography.bodyMedium)
-                    }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val sheetMaxHeight = maxHeight * 0.86f
+        // Scrim: tap outside = Update later (never while downloading).
+        Box(Modifier.fillMaxSize().background(Color(0x66000000))
+            .clickable(enabled = !downloading) { dismissLater() })
+        Column(
+            Modifier.align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .widthIn(max = 560.dp)
+                .heightIn(max = sheetMaxHeight)
+                .clip(RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
+                .background(Color.White)
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp, vertical = 14.dp),
+        ) {
+            // Drag handle
+            Box(Modifier.align(Alignment.CenterHorizontally)
+                .size(width = 44.dp, height = 5.dp)
+                .clip(RoundedCornerShape(3.dp)).background(TK.Hairline))
+            Spacer(Modifier.height(14.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(46.dp).clip(RoundedCornerShape(12.dp))
+                    .background(TK.ChipBg), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Download, contentDescription = null, tint = TK.Navy,
+                        modifier = Modifier.size(25.dp))
                 }
-                status?.let { msg ->
-                    Spacer(Modifier.height(12.dp))
-                    Text(msg, style = MaterialTheme.typography.bodyMedium,
-                        color = if (isError) TK.Red else TK.Muted)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Update available",
+                        style = MaterialTheme.typography.titleLarge, color = TK.Ink)
+                    Text("TechKura v${info.versionName} · you have v${BuildConfig.VERSION_NAME}",
+                        style = MaterialTheme.typography.bodyMedium, color = TK.Muted)
                 }
-                Spacer(Modifier.height(12.dp))
-                OutlinedButton(onClick = {
-                    if (!Updater.openInBrowser(context, info))
-                        state.toast = "Could not open browser."
-                }, shape = RoundedCornerShape(8.dp)) {
-                    Text("Download in browser", color = TK.Navy)
+                Box(Modifier.clip(RoundedCornerShape(8.dp)).background(TK.Red)
+                    .padding(horizontal = 9.dp, vertical = 4.dp)) {
+                    Text("v${info.versionName}", color = Color.White,
+                        style = MaterialTheme.typography.labelMedium, maxLines = 1)
                 }
             }
-        },
-        confirmButton = {
-            Button(onClick = {
-                if (!Updater.canInstall(context)) {
-                    waitingPermission = true
-                    status = "Android needs your permission first: allow TechKura to " +
-                        "install updates on the next screen. Download starts automatically when you come back."
-                    isError = false
-                    if (!Updater.openInstallPermissionSettings(context)) {
-                        waitingPermission = false
-                        status = "Could not open install-permission settings. Use Download in browser."
-                        isError = true
+            Spacer(Modifier.height(14.dp))
+            Text("What's new", style = MaterialTheme.typography.titleSmall, color = TK.Navy)
+            Spacer(Modifier.height(8.dp))
+            // Only this list scrolls; everything else stays pinned.
+            Column(
+                Modifier.fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .heightIn(max = 300.dp)
+                    .clip(RoundedCornerShape(12.dp)).background(TK.Bg)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+            ) {
+                if (info.features.isEmpty()) {
+                    Text("New version available.",
+                        style = MaterialTheme.typography.bodyMedium, color = TK.Ink)
+                }
+                info.features.forEach { f ->
+                    Row(Modifier.padding(vertical = 4.dp)) {
+                        Text("•  ", color = TK.Red, fontWeight = FontWeight.Bold)
+                        Text(f, style = MaterialTheme.typography.bodyMedium,
+                            color = TK.Ink, modifier = Modifier.weight(1f))
                     }
-                } else startDownload()
-            }, enabled = !downloading,
-                colors = ButtonDefaults.buttonColors(containerColor = TK.Navy)) {
+                }
+            }
+            if (downloading) {
+                Spacer(Modifier.height(14.dp))
+                if (progress >= 0) {
+                    LinearProgressIndicator(progress = { progress / 100f },
+                        modifier = Modifier.fillMaxWidth(), color = TK.Navy)
+                    Spacer(Modifier.height(6.dp))
+                    Text("Downloading update… $progress% (${"%.1f".format(downloadedBytes / 1048576.0)} MB)",
+                        style = MaterialTheme.typography.bodyMedium, color = TK.Ink)
+                } else {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = TK.Navy)
+                    Spacer(Modifier.height(6.dp))
+                    Text("Downloading update… ${"%.1f".format(downloadedBytes / 1048576.0)} MB",
+                        style = MaterialTheme.typography.bodyMedium, color = TK.Ink)
+                }
+            }
+            status?.let { msg ->
+                Spacer(Modifier.height(12.dp))
+                Text(msg, style = MaterialTheme.typography.bodyMedium,
+                    color = if (isError) TK.Red else TK.Muted)
+            }
+            Spacer(Modifier.height(16.dp))
+            // Full-width stacked primary action — never squeezed.
+            Button(
+                onClick = { updateNow() }, enabled = !downloading,
+                colors = ButtonDefaults.buttonColors(containerColor = TK.Navy),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp),
+            ) {
                 Text(when {
                     downloading -> "Downloading…"
                     waitingPermission -> "Allow install"
                     else -> "Update now"
-                })
+                }, style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center)
             }
-        },
-        dismissButton = {
-            TextButton(onClick = { state.updateInfo = null }, enabled = !downloading) {
-                Text("Later", color = TK.Muted)
+            Spacer(Modifier.height(10.dp))
+            // Equal-weight secondary row; labels wrap, never truncate.
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedButton(
+                    onClick = { dismissLater() }, enabled = !downloading,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.weight(1f).heightIn(min = 50.dp),
+                ) {
+                    Text("Update later", color = TK.Navy,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                }
+                OutlinedButton(
+                    onClick = { skipVersion() }, enabled = !downloading,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.weight(1f).heightIn(min = 50.dp),
+                ) {
+                    Text("Skip this version", color = TK.Muted,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                }
             }
-        },
-        containerColor = Color.White,
-    )
+            TextButton(
+                onClick = {
+                    if (!Updater.openInBrowser(context, info))
+                        state.toast = "Could not open browser."
+                },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
+            ) {
+                Text("Download in browser", color = TK.Navy,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            }
+        }
+    }
 }

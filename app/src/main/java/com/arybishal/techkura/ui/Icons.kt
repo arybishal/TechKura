@@ -99,4 +99,7 @@ object Icons {
     val Stop = icon("stop") { line("M6 6 H18 V18 H6 Z") }
     val Speaker = icon("speaker") { line("M4 9.5 H8 L14 5 V19 L8 14.5 H4 Z M16.5 9.5 L20 12 L16.5 14.5") }
     val Spark = icon("spark") { line("M12 3 L13.8 9.5 L20.5 12 L13.8 14.5 L12 21 L10.2 14.5 L3.5 12 L10.2 9.5 Z") }
+    val Apps = icon("apps") { line("M4 4 H10.5 V10.5 H4 Z M13.5 4 H20 V10.5 H13.5 Z M4 13.5 H10.5 V20 H4 Z M13.5 13.5 H20 V20 H13.5 Z") }
+    val External = icon("external") { line("M10 5 H5 V19 H19 V14 M14 5 H19 V10 M19 5 L11 13") }
+    val Download = icon("download") { line("M12 4 V15 M7.5 10.5 L12 15 L16.5 10.5 M5 19.5 H19") }
 }
