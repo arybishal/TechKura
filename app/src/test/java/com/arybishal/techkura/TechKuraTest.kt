@@ -102,7 +102,7 @@ class TechKuraTest {
         assertTrue(Updater.httpErrorMessage(404).contains("404"))
         assertTrue(Updater.httpErrorMessage(403).contains("browser"))
         assertTrue(Updater.httpErrorMessage(503).contains("503"))
-        assertTrue(Updater.recentFeatures.first().contains("v2.2.0"))
+        assertTrue(Updater.recentFeatures.first().contains("v2.2.1"))
         // Update card: skip per version, later = session only, manual always.
         assertTrue(Updater.shouldShowUpdate("2.2.0", "", false))
         assertFalse(Updater.shouldShowUpdate("2.2.0", "2.2.0", false))
