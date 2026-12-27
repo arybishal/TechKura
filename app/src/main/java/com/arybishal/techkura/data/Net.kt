@@ -110,7 +110,8 @@ object ArticleExtract {
     const val FULL_MIN_CHARS = 1200
     fun isFull(charCount: Int): Boolean = charCount >= FULL_MIN_CHARS
 
-    fun extract(html: String): Result {
+    fun extract(htmlRaw: String): Result {
+        val html = if (htmlRaw.length > 1_500_000) htmlRaw.take(1_500_000) else htmlRaw
         val ogImage = Regex("<meta[^>]*property=\"og:image\"[^>]*content=\"([^\"]+)\"").find(html)?.groupValues?.get(1)
             ?: Regex("<meta[^>]*content=\"([^\"]+)\"[^>]*property=\"og:image\"").find(html)?.groupValues?.get(1)
         // Every route runs; longest coherent prose wins (v2.2.3:
@@ -195,13 +196,13 @@ object ArticleExtract {
 
     /** Fetch the full article, trying the AMP version when the normal
      *  page extracts short (paywalls/JS shells). Blocking; IO thread. */
-    fun fetchFull(link: String): Result? {
+    fun fetchFull(link: String, maxUrls: Int = 8, timeoutMs: Int = 20000): Result? {
         var best: Result? = null
         val urls = mutableListOf(link)
         var i = 0
-        while (i < urls.size) {
+        while (i < urls.size && i < maxUrls) {
             val url = urls[i++]
-            val html = Net.get(url, 20000) ?: continue
+            val html = Net.get(url, timeoutMs) ?: continue
             val res = try { extract(html) } catch (_: Throwable) { null } ?: continue
             if (best == null || res.charCount > best!!.charCount) best = res
             if (isFull(res.charCount)) return res

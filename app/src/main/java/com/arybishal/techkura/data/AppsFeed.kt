@@ -340,7 +340,7 @@ object AppsFeed {
     fun refresh(prefs: Prefs, force: Boolean = false): List<AppEntry> {
         val now = System.currentTimeMillis()
         if (!force && prefs.lastAppsRefresh > 0 &&
-            now - prefs.lastAppsRefresh < 3L * 3600 * 1000 &&
+            now - prefs.lastAppsRefresh < 30L * 60 * 1000 &&
             prefs.cachedApps().isNotEmpty()) {
             return prefs.cachedApps()
         }

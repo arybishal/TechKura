@@ -58,9 +58,11 @@ object OfflinePrefetch {
 
         // Missing OR short (summary-length) bodies are (re)fetched from
         // the original article page — a cached description is not full.
+        // Cap per run (ANR fix): newest 80 bodies; the rest fill on
+        // later refreshes instead of saturating CPU for 600 articles.
         val bodyTodo = items.filter {
             (bodies[it.id]?.body?.length ?: 0) < ArticleExtract.FULL_MIN_CHARS
-        }.sortedByDescending { it.publishedAt }
+        }.sortedByDescending { it.publishedAt }.take(80)
         val imageTodo = items.mapNotNull { it.imageUrl }
             .filter { it.startsWith("http") }
             .distinct()
@@ -69,12 +71,12 @@ object OfflinePrefetch {
             prefs.pruneImages(items.mapNotNull { it.imageUrl })
             return
         }
-        val pool = Executors.newFixedThreadPool(6)
+        val pool = Executors.newFixedThreadPool(3)
         try {
             val bodyFutures = bodyTodo.map { item ->
                 pool.submit<Pair<String, String>?> {
                     val paras = try {
-                        ArticleExtract.fetchFull(item.link)?.paragraphs ?: emptyList()
+                        ArticleExtract.fetchFull(item.link, maxUrls = 3, timeoutMs = 10000)?.paragraphs ?: emptyList()
                     } catch (_: Exception) { emptyList() }
                     if (paras.isEmpty()) null
                     else item.id to paras.joinToString("\n\n")
@@ -100,7 +102,7 @@ object OfflinePrefetch {
                 } catch (_: Exception) { }
                 // Progressive: persist every 30 so offline fills steadily
                 // even if the app is closed mid-sync (300 + 300 quota).
-                if (++done % 30 == 0) prefs.saveBodies(bodies)
+                if (++done % 10 == 0) prefs.saveBodies(bodies)
             }
             imageFutures.forEach { future ->
                 try { future.get(60, TimeUnit.SECONDS) } catch (_: Exception) { }

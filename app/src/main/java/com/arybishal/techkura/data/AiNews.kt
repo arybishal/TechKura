@@ -43,13 +43,14 @@ object AiClassify {
     private val modelNames = listOf(
         "gpt-", "gpt ", "claude", "gemini", "llama", "mistral", "deepseek",
         "qwen", "grok", "sora", "veo", "imagen", "dall", "whisper", "o1", "o3",
-        "o4", "phi-", "gemma", "command", "nova", "titan", "stable diffusion",
-        "flux", "midjourney", "runway", "model",
+        "o4", "phi-", "gemma", "stable diffusion",
+        "flux", "midjourney", "runway", "ai model", "language model",
     )
 
     /** A story is a model launch when a launch verb meets a model name,
      *  or the headline clearly says a new model/version arrived. */
     fun isLaunch(item: NewsItem): Boolean {
+        if (!isAi(item)) return false
         val t = " ${item.title.lowercase()} "
         val verb = launchVerbs.any { it in t }
         val model = modelNames.any { it in t }
