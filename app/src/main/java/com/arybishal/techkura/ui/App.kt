@@ -5,9 +5,13 @@ import android.widget.Toast
 import android.net.Uri
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.ui.res.painterResource
 import com.arybishal.techkura.R
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.layout.*
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ScrollState
@@ -312,9 +316,8 @@ fun TechKuraApp(open: String = "", articleId: String = "") {
                     drawRect(TK.Bg); drawContent()
                 }
                 Box(Modifier.fillMaxSize()) {
-                    Box(Modifier.fillMaxSize()
-                        .padding(top = 142.dp, bottom = 96.dp)
-                        .layerBackdrop(backdrop)) {
+                    Box(Modifier.fillMaxSize().layerBackdrop(backdrop)
+                        .padding(top = 142.dp, bottom = 96.dp)) {
                         when (val ov = state.overlay) {
                             is Overlay.Article -> ArticleScreen(state, ov.item)
                             Overlay.Settings -> SettingsScreen(state)
@@ -374,8 +377,9 @@ fun Masthead(state: AppState, backdrop: com.kyant.backdrop.Backdrop, onRefresh: 
                 Text("TechKura", color = TK.Ink, fontFamily = FontFamily.Serif,
                     fontWeight = FontWeight.ExtraBold, fontSize = 25.sp, lineHeight = 27.sp)
                 Text("TECH \u00b7 AI \u00b7 APPS \u00b7 LAUNCHES", color = TK.Muted,
-                    style = MaterialTheme.typography.labelSmall, maxLines = 1,
-                    softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 9.sp, letterSpacing = 0.3.sp),
+                    maxLines = 1, softWrap = false)
             }
             BarIconButton(Icons.Search, "Search news") { state.push(Overlay.Search) }
             BarIconButton(Icons.Bell, "Notifications", badge = state.unreadAlerts) {
@@ -469,36 +473,82 @@ fun SearchScreen(state: AppState) {
 
 @Composable
 fun BottomNav(state: AppState, backdrop: com.kyant.backdrop.Backdrop) {
-    // Floating glass dock: sibling ABOVE recorded content, real blur.
+    // Floating glass dock: sibling ABOVE recorded content, real blur +
+    // lens edge bend. Drag-slide: pill indicator follows the finger
+    // without lifting, release commits the nearest tab.
+    val tabs = Tab.entries
+    val selIndex = tabs.indexOf(state.tab).coerceAtLeast(0)
+    var dragFraction by remember { mutableStateOf<Float?>(null) }
+    var dockWidthPx by remember { mutableStateOf(1f) }
+    val indicator by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = dragFraction ?: selIndex.toFloat(),
+        animationSpec = androidx.compose.animation.core.spring(
+            dampingRatio = 0.75f, stiffness = 420f),
+        label = "dockIndicator")
+    fun fractionAt(xPx: Float): Float {
+        val itemW = dockWidthPx / tabs.size
+        return (xPx / itemW - 0.5f).coerceIn(0f, (tabs.size - 1).toFloat())
+    }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
-        Row(
+        BoxWithConstraints(
             Modifier.fillMaxWidth().navigationBarsPadding()
                 .padding(horizontal = 20.dp, vertical = 14.dp)
                 .height(64.dp)
                 .glassSurface(backdrop, RoundedCornerShape(999.dp))
+                .onSizeChanged {
+                    dockWidthPx = it.width.toFloat().coerceAtLeast(1f)
+                }
+                .pointerInput(tabs.size) {
+                    detectHorizontalDragGestures(
+                        onDragStart = { dragFraction = fractionAt(it.x) },
+                        onHorizontalDrag = { change, _ ->
+                            change.consume()
+                            dragFraction = fractionAt(change.position.x)
+                        },
+                        onDragEnd = {
+                            val target = kotlin.math.round(
+                                dragFraction ?: selIndex.toFloat()).toInt()
+                            dragFraction = null
+                            state.goTab(tabs[target.coerceIn(0, tabs.size - 1)])
+                        },
+                        onDragCancel = { dragFraction = null },
+                    )
+                }
                 .padding(horizontal = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
+            contentAlignment = Alignment.CenterStart,
         ) {
-            Tab.entries.forEach { t ->
-                val sel = state.tab == t && state.overlay == null
-                Column(
-                    Modifier.weight(1f).heightIn(min = 52.dp)
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(
-                            if (sel) TK.Accent.copy(alpha = 0.16f)
-                            else Color.Transparent,
-                            RoundedCornerShape(999.dp))
-                        .clickable { state.goTab(t) }
-                        .padding(vertical = 6.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
-                ) {
-                    Icon(t.icon, contentDescription = t.label,
-                        tint = if (sel) TK.Accent else Color(0xFF3A3A3C),
-                        modifier = Modifier.size(24.dp))
-                    Text(t.label, color = if (sel) TK.Accent else Color(0xFF3A3A3C),
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Medium)
+            val itemW = (maxWidth - 0.dp) / tabs.size
+            Box(
+                Modifier.offset(x = itemW * indicator)
+                    .width(itemW).height(52.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(TK.Accent.copy(alpha = 0.18f),
+                        RoundedCornerShape(999.dp))
+                    .border(1.dp, TK.Accent.copy(alpha = 0.25f),
+                        RoundedCornerShape(999.dp)))
+            Row(Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically) {
+                tabs.forEachIndexed { i, t ->
+                    val sel = (dragFraction?.let {
+                        kotlin.math.round(it).toInt() } ?: selIndex) == i &&
+                        state.overlay == null
+                    Column(
+                        Modifier.weight(1f).heightIn(min = 52.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .clickable { state.goTab(t) }
+                            .padding(vertical = 6.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Icon(t.icon, contentDescription = t.label,
+                            tint = if (sel) TK.Accent else Color(0xFF3A3A3C),
+                            modifier = Modifier.size(24.dp))
+                        Text(t.label,
+                            color = if (sel) TK.Accent else Color(0xFF3A3A3C),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = if (sel) FontWeight.SemiBold
+                                else FontWeight.Medium)
+                    }
                 }
             }
         }
@@ -630,7 +680,7 @@ fun NewsRow(state: AppState, item: NewsItem, showThumb: Boolean = true) {
         }
         if (showThumb && item.imageUrl != null) {
             Spacer(Modifier.width(12.dp))
-            NetImage(item.imageUrl, Modifier.size(92.dp).clip(RoundedCornerShape(16.dp)))
+            NetImage(item.imageUrl, Modifier.size(84.dp).clip(RoundedCornerShape(16.dp)))
         }
     }
     }
@@ -1198,8 +1248,8 @@ fun SettingsScreen(state: AppState) {
                         style = MaterialTheme.typography.bodySmall, color = TK.Muted)
                 }
                 var auto by remember { mutableStateOf(state.prefs.autoCheckUpdate) }
-                Switch(checked = auto, onCheckedChange = { auto = it; state.prefs.autoCheckUpdate = it },
-                    colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = TK.Accent))
+                GlassSwitch(auto, { auto = it; state.prefs.autoCheckUpdate = it },
+                    "Auto-check on open")
             }
         }
         }
@@ -1226,9 +1276,7 @@ fun SettingsScreen(state: AppState) {
                         Text(title, style = MaterialTheme.typography.titleSmall, color = TK.Ink)
                         Text(sub, style = MaterialTheme.typography.bodySmall, color = TK.Muted)
                     }
-                    Switch(checked = on, onCheckedChange = { on = it; set(it) },
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = Color.White, checkedTrackColor = TK.Accent))
+                    GlassSwitch(on, { on = it; set(it) }, title)
                 }
             }
             val settingsContext = LocalContext.current

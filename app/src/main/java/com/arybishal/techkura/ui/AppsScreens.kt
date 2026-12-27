@@ -141,12 +141,12 @@ fun AppCard(state: AppState, entry: AppsFeed.AppEntry) {
             // Front actions: read / save / share / get — icons on the
             // card itself, no tap-through menus.
             FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Box(Modifier.clip(RoundedCornerShape(999.dp)).background(TK.Accent.copy(alpha = 0.88f))
                     .clickable { state.push(Overlay.Article(entry.toNewsItem())) }
-                    .padding(horizontal = 14.dp, vertical = 8.dp)) {
-                    Text("Read ›", color = Color.White,
+                    .padding(horizontal = 11.dp, vertical = 7.dp)) {
+                    Text("Read", color = Color.White,
                         style = MaterialTheme.typography.labelMedium, maxLines = 1)
                 }
                 FrontIconButton(Icons.Bookmark, if (saved) "Saved" else "Save",
@@ -172,7 +172,7 @@ fun AppCard(state: AppState, entry: AppsFeed.AppEntry) {
                                 state.toast = "Could not open link"
                             }
                         }
-                        .padding(horizontal = 12.dp, vertical = 8.dp)) {
+                        .padding(horizontal = 10.dp, vertical = 7.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Download, contentDescription = "Get app",
                                 tint = TK.Accent, modifier = Modifier.size(16.dp))
@@ -186,7 +186,7 @@ fun AppCard(state: AppState, entry: AppsFeed.AppEntry) {
         }
         if (entry.imageUrl != null) {
             Spacer(Modifier.width(12.dp))
-            NetImage(entry.imageUrl, Modifier.size(72.dp).clip(RoundedCornerShape(16.dp)))
+            NetImage(entry.imageUrl, Modifier.size(64.dp).clip(RoundedCornerShape(16.dp)))
         }
     }
     }
@@ -196,11 +196,11 @@ fun AppCard(state: AppState, entry: AppsFeed.AppEntry) {
 private fun FrontIconButton(
     icon: ImageVector, label: String, tint: Color, onClick: () -> Unit,
 ) {
-    Box(Modifier.size(38.dp).clip(CircleShape)
+    Box(Modifier.size(33.dp).clip(CircleShape)
         .background(GlassTokens.GlassSurface.copy(alpha = GlassTokens.ChipAlpha))
         .clickable { onClick() }, contentAlignment = Alignment.Center) {
         Icon(icon, contentDescription = label, tint = tint,
-            modifier = Modifier.size(19.dp))
+            modifier = Modifier.size(17.dp))
     }
 }
 

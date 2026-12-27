@@ -50,6 +50,13 @@ fun ScreenTopBar(state: AppState, title: String, actions: @Composable () -> Unit
 /** Search built-in phones first; fetch live from the web if not listed. */
 @Composable
 fun NotificationsScreen(state: AppState) {
+    // Opening the inbox clears the badge — unread must not grow forever.
+    LaunchedEffect(Unit) {
+        if (state.alerts.any { !it.read }) {
+            state.alerts = state.alerts.map { it.copy(read = true) }
+            state.prefs.saveAlerts(state.alerts)
+        }
+    }
     Column(Modifier.fillMaxSize()) {
         ScreenTopBar(state, "Notifications") {
             TextButton(onClick = {

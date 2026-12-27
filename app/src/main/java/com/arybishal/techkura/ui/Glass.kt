@@ -27,6 +27,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -66,19 +67,19 @@ import com.kyant.backdrop.effects.vibrancy
  * dialogs/sheets/update card use translucent tint, never drawBackdrop.
  */
 object GlassTokens {
-    const val SurfaceAlpha = 0.42f      // onDrawSurface rect over real blur
+    const val SurfaceAlpha = 0.38f      // onDrawSurface rect over real blur
     const val FallbackAlpha = 0.78f     // plain translucent fallback
-    const val CardAlpha = 0.94f         // in-content cards
+    const val CardAlpha = 1f         // in-content cards
     const val PanelAlpha = 0.72f        // panels / Listen bar / toast
     const val ChipAlpha = 0.58f         // filter chips, search field
-    const val DialogAlpha = 0.90f       // dialogs/sheets/menus
+    const val DialogAlpha = 0.96f       // dialogs/sheets/menus
     const val HighlightAlpha = 0.35f    // top edge highlight
     const val BorderAlphaLight = 0.55f
     val BarShadow = 12.dp
-    val CardShadow = 1.dp
+    val CardShadow = 0.dp
     val BlurRadius = 10.dp
-    val LensHeight = 20.dp
-    val LensAmount = 28.dp
+    val LensHeight = 26.dp
+    val LensAmount = 40.dp
     val ButtonBlurRadius = 4.dp
     val ButtonLensHeight = 12.dp
     val ButtonLensAmount = 24.dp
@@ -226,7 +227,7 @@ fun BarIconButton(
             Box(Modifier.align(Alignment.TopEnd).padding(top = 2.dp, end = 2.dp)
                 .clip(RoundedCornerShape(10.dp)).background(TK.Red)
                 .padding(horizontal = 6.dp, vertical = 1.dp)) {
-                Text("$badge", color = Color.White,
+                Text(if (badge > 99) "99+" else "$badge", color = Color.White,
                     style = MaterialTheme.typography.labelSmall)
             }
         }
@@ -278,17 +279,32 @@ fun GlassButton(
 /** iOS-style switch (kit LumaSwitch, 0.82 scale). */
 @Composable
 fun GlassSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit, description: String) {
-    Switch(
-        checked = checked, onCheckedChange = onCheckedChange,
-        modifier = Modifier.semantics { contentDescription = description },
-        colors = SwitchDefaults.colors(
-            checkedThumbColor = Color.White,
-            checkedTrackColor = GlassTokens.Accent,
-            uncheckedThumbColor = Color.White,
-            uncheckedTrackColor = TK.Muted.copy(alpha = 0.4f),
-            uncheckedBorderColor = Color.Transparent,
-        ),
-    )
+    // Translucent iPhone glass toggle: spring thumb with overshoot.
+    val fraction by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (checked) 1f else 0f,
+        animationSpec = androidx.compose.animation.core.spring(
+            dampingRatio = 0.55f, stiffness = 380f),
+        label = "glassToggle")
+    Box(
+        Modifier.size(width = 54.dp, height = 32.dp)
+            .clip(RoundedCornerShape(999.dp))
+            .background(
+                if (checked) GlassTokens.Accent.copy(alpha = 0.75f)
+                else TK.Muted.copy(alpha = 0.35f),
+                RoundedCornerShape(999.dp))
+            .border(1.dp, GlassTokens.GlassBorder, RoundedCornerShape(999.dp))
+            .clickable(role = Role.Switch) { onCheckedChange(!checked) }
+            .semantics { contentDescription = description },
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Box(
+            Modifier.offset(x = (3 + 22 * fraction).dp)
+                .size(26.dp)
+                .shadow(3.dp, CircleShape)
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.92f), CircleShape)
+                .border(1.dp, GlassTokens.GlassBorder, CircleShape))
+    }
 }
 
 /**
