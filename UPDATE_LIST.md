@@ -182,3 +182,12 @@
 - Screenshot layout fixes: Apps badges/actions wrap (no TREN/GitH clipping),
   near-white glass cards, masthead content reserve, hero photo/no TK block,
   duplicate story removal. See RELEASE_NOTES_v2.2.1.md.
+
+## v2.2.2 (2026-12-27)
+- Screenshot fixes round 2: notification badge growth (open inbox =
+  mark all read, cap 50, dedupe by story, prune read>3d/age 14d, 99+),
+  solid white cards (inner-rectangle gone), layerBackdrop full-screen
+  alignment, masthead subtitle one line, thumbnail right-edge clip,
+  Today in AI rolling 24h count, Apps action row one line compact,
+  summary fragment cleanup (inline tags join, leading fragment drop).
+  See RELEASE_NOTES_v2.2.2.md.
