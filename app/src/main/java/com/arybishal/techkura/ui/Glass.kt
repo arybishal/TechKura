@@ -1,5 +1,10 @@
 package com.arybishal.techkura.ui
 
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
+import android.graphics.RenderEffect
+import android.graphics.RuntimeShader
+import android.graphics.Shader
 import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -9,7 +14,6 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -23,121 +27,313 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.asComposeRenderEffect
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import com.kyant.backdrop.Backdrop
-import com.kyant.backdrop.drawBackdrop
-import com.kyant.backdrop.effects.blur
-import com.kyant.backdrop.effects.lens
-import com.kyant.backdrop.effects.vibrancy
+import kotlin.math.roundToInt
 
 /**
- * iPhone Liquid Glass System (LiquidGlassKit, from Luma Gallery v0.2.0)
- * adapted to TechKura: light/white surfaces, blue accent, red logo only.
- * Tokens (alpha/blur/lens) are the kit values — never hard-code elsewhere.
- *
- * GLASS TOPOLOGY (crash-safe, never break): a glass element must never be
- * inside the layer it records. TechKuraApp records ONLY the screen content
- * with Modifier.layerBackdrop(backdrop); the glass masthead and the
- * floating glass dock are siblings ABOVE that layer — the only two
- * real-blur surfaces. In-content cards/chips/search/Listen bar and
- * dialogs/sheets/update card use translucent tint, never drawBackdrop.
+ * FileSpace v0.3.0 transparent glass, copied verbatim (user order
+ * 2026-12-27: exact same, not lighter) — tokens/alphas/AGSL lens/
+ * blur/rim/topology/drag/toggle identical; only accent adapted to
+ * TechKura blue, red logo exception. No solid white backing behind
+ * masthead/dock: content recorded, glass siblings above draw it
+ * back through RenderEffect blur (API 31+) + AGSL lens (API 33+).
+ * Max 2 real-blur surfaces; cards/chips/buttons tint.
  */
 object GlassTokens {
-    const val SurfaceAlpha = 0.38f      // onDrawSurface rect over real blur
-    const val FallbackAlpha = 0.78f     // plain translucent fallback
-    const val CardAlpha = 1f         // in-content cards
-    const val PanelAlpha = 0.72f        // panels / Listen bar / toast
-    const val ChipAlpha = 0.58f         // filter chips, search field
-    const val DialogAlpha = 0.96f       // dialogs/sheets/menus
-    const val HighlightAlpha = 0.35f    // top edge highlight
+    const val SurfaceAlpha = 0.62f // raised v0.2.1: readability over busy content
+    const val FallbackAlpha = 0.94f
+    const val CardAlpha = 0.96f // near-opaque single surface v0.2.1
+    const val PanelAlpha = 0.92f
+    const val ChipAlpha = 0.94f
+    const val DialogAlpha = 0.97f
+    const val HighlightAlpha = 0.35f
     const val BorderAlphaLight = 0.55f
-    val BarShadow = 12.dp
-    val CardShadow = 0.dp
+    const val BorderAlphaDark = 0.22f
     val BlurRadius = 10.dp
-    val LensHeight = 26.dp
-    val LensAmount = 40.dp
+    val LensHeight = 24.dp // kit v2 R1
+    val LensAmount = 36.dp
     val ButtonBlurRadius = 4.dp
-    val ButtonLensHeight = 12.dp
-    val ButtonLensAmount = 24.dp
-    const val MinBlurApi = 31           // RenderEffect
-    const val MinLensApi = 33           // RuntimeShader
-
+    val ButtonLensHeight = 16.dp
+    val ButtonLensAmount = 30.dp
+    val BarShadow = 0.dp // kit v2 R3
+    val CardShadow = 0.dp
+    const val MinBlurApi = 31
+    const val MinLensApi = 33
+    const val MinIntensity = 0.4f
+    const val MaxIntensity = 1.6f
+    const val RimAlpha = 0.45f
+    const val SelectedAlpha = 0.22f
     val GlassSurface = Color(0xFFFAFAFA)
     val GlassBorder = Color.White.copy(alpha = BorderAlphaLight)
-    val Accent = Color(0xFF0A84FF)      // iOS blue — TechKura blue accent
+    val Accent = Color(0xFF0A84FF)
 }
 
 data class GlassConfig(val enabled: Boolean = true, val intensity: Float = 1f)
 
 val LocalGlassConfig = staticCompositionLocalOf { GlassConfig() }
 
-/** Real liquid glass when supported + enabled, else plain translucent.
- *  The ONLY place drawBackdrop is called. */
+fun clampGlassIntensity(v: Float): Float =
+    if (v.isNaN()) 1f else v.coerceIn(GlassTokens.MinIntensity, GlassTokens.MaxIntensity)
+
+/** Real recorded blur only when glass is on, a backdrop sibling
+ *  exists, and the platform has RenderEffect blur (API 31+). */
+fun shouldUseRealBlur(sdkInt: Int, enabled: Boolean, hasBackdrop: Boolean): Boolean =
+    enabled && hasBackdrop && sdkInt >= GlassTokens.MinBlurApi
+
+fun shouldUseLens(sdkInt: Int, enabled: Boolean, hasBackdrop: Boolean): Boolean =
+    shouldUseRealBlur(sdkInt, enabled, hasBackdrop) && sdkInt >= GlassTokens.MinLensApi
+
+/** Blur radius in px for a token radius at a user intensity. */
+fun glassBlurPx(radiusDp: Float, intensity: Float, density: Float): Float =
+    radiusDp * clampGlassIntensity(intensity) * density
+
+/** Alpha a tint surface uses: kit alpha when glass is on, near-opaque
+ *  when off (readability kill-switch). */
+fun glassTintAlpha(kitAlpha: Float, enabled: Boolean): Float =
+    if (enabled) kitAlpha else 0.97f
+
+/** Glass surface base colour adapted to the FileSpace theme:
+ *  kit #FAFAFA light / #121212 dark (AMOLED keeps #121212 so glass
+ *  stays visible on true black). */
+@Composable
+fun glassSurfaceColor(): Color {
+    val bg = MaterialTheme.colorScheme.background
+    val dark = (0.299f * bg.red + 0.587f * bg.green + 0.114f * bg.blue) < 0.5f
+    return if (dark) Color(0xFF121212) else Color(0xFFFAFAFA)
+}
+
+@Composable
+fun glassBorderColor(): Color {
+    val bg = MaterialTheme.colorScheme.background
+    val dark = (0.299f * bg.red + 0.587f * bg.green + 0.114f * bg.blue) < 0.5f
+    // Light: white border on white was invisible (v0.2.1 screenshot);
+    // depth from a faint dark hairline instead. Dark keeps kit white.
+    return if (dark) Color.White.copy(alpha = GlassTokens.BorderAlphaDark)
+           else Color.Black.copy(alpha = 0.10f)
+}
+
+/** Recorded content layer handle. Created per screen that has real
+ *  glass siblings; [contentPos] tracks where the recorded layer sits
+ *  so a sibling can draw the exact region behind itself. */
+class GlassBackdrop(val layer: GraphicsLayer) {
+    var contentPos: Offset by mutableStateOf(Offset.Zero)
+    var hasContentPos: Boolean by mutableStateOf(false)
+}
+
+@Composable
+fun rememberGlassBackdrop(): GlassBackdrop {
+    val layer = rememberGraphicsLayer()
+    return remember(layer) { GlassBackdrop(layer) }
+}
+
+/** Wrap ONLY the scrollable content layer. Glass siblings go ABOVE
+ *  this in the same parent — never inside it. */
+fun Modifier.recordGlassContent(backdrop: GlassBackdrop): Modifier =
+    this.onGloballyPositioned {
+        backdrop.contentPos = it.positionInRoot()
+        backdrop.hasContentPos = true
+    }.drawWithContent {
+        // Guarded (Samachar v1.9.0 lesson): any recording fault
+        // falls back to plain content, never a launch crash.
+        val ok = runCatching {
+            backdrop.layer.record { this@drawWithContent.drawContent() }
+            drawLayer(backdrop.layer)
+        }.isSuccess
+        if (!ok) drawContent()
+    }
+
+private const val LENS_SHADER = """
+uniform shader content;
+uniform float2 size;
+uniform float lensHeight;
+uniform float lensAmount;
+half4 main(float2 coord) {
+    float edge = min(min(coord.x, size.x - coord.x),
+                     min(coord.y, size.y - coord.y));
+    float t = clamp(edge / max(lensHeight, 1.0), 0.0, 1.0);
+    float bend = (1.0 - t) * (1.0 - t) * lensAmount;
+    float2 center = size * 0.5;
+    float2 dir = coord - center;
+    float len = max(length(dir), 0.001);
+    // Strong concave/convex rim bend (v0.2.1 user point): content
+    // behind magnifies/bends at edges+corners, water-like. Was
+    // 0.35x = invisible on white; 0.9x with squared falloff.
+    float2 sampleCoord = coord - (dir / len) * bend * 0.9;
+    return content.eval(sampleCoord);
+}
+"""
+
+/**
+ * The one glass surface modifier (kit glassSurface). With a
+ * [backdrop] sibling + API 31+ + glass on: real blur (vibrancy +
+ * blur + lens on API 33+) of the recorded content behind this
+ * element, kit SurfaceAlpha tint over it, 1dp border, top highlight.
+ * Otherwise: plain translucent tint at FallbackAlpha. Any platform
+ * effect failure falls back to tint — glass can never crash launch.
+ */
 @Composable
 fun Modifier.glassSurface(
-    backdrop: Backdrop?,
+    backdrop: GlassBackdrop?,
     shape: Shape,
     blurRadius: Dp = GlassTokens.BlurRadius,
     lensHeight: Dp = GlassTokens.LensHeight,
     lensAmount: Dp = GlassTokens.LensAmount,
     surfaceAlpha: Float = GlassTokens.SurfaceAlpha,
+    shadow: Dp = GlassTokens.BarShadow,
 ): Modifier {
     val config = LocalGlassConfig.current
-    val useBackdrop = config.enabled && backdrop != null &&
-        Build.VERSION.SDK_INT >= GlassTokens.MinBlurApi
-    return if (useBackdrop) {
-        val intensity = config.intensity.coerceIn(0.4f, 1.6f)
-        val surface = GlassTokens.GlassSurface.copy(alpha = surfaceAlpha)
-        this.shadow(GlassTokens.BarShadow, shape, clip = false)
-            .drawBackdrop(
-                backdrop = backdrop,
-                shape = { shape },
-                effects = {
-                    vibrancy()
-                    blur((blurRadius.value * intensity).dp.toPx())
-                    if (Build.VERSION.SDK_INT >= GlassTokens.MinLensApi) {
-                        lens(
-                            (lensHeight.value * intensity).dp.toPx(),
-                            (lensAmount.value * intensity).dp.toPx(),
-                        )
-                    }
-                },
-                onDrawSurface = { drawRect(surface) },
-            ).border(1.dp, GlassTokens.GlassBorder, shape)
-    } else {
-        this.shadow(GlassTokens.BarShadow, shape, clip = false)
-            .clip(shape)
-            .background(
-                GlassTokens.GlassSurface.copy(alpha = GlassTokens.FallbackAlpha), shape)
-            .border(1.dp, GlassTokens.GlassBorder, shape)
+    val surface = glassSurfaceColor()
+    val border = glassBorderColor()
+    val effectLayer = rememberGraphicsLayer()
+    var surfacePos by remember { mutableStateOf(Offset.Zero) }
+    var hasSurfacePos by remember { mutableStateOf(false) }
+    val lensShader = remember {
+        if (Build.VERSION.SDK_INT >= GlassTokens.MinLensApi) {
+            runCatching { RuntimeShader(LENS_SHADER) }.getOrNull()
+        } else null
     }
+    val realBlur = shouldUseRealBlur(
+        Build.VERSION.SDK_INT, config.enabled, backdrop != null) &&
+        backdrop!!.hasContentPos && hasSurfacePos
+    val intensity = clampGlassIntensity(config.intensity)
+    val density = LocalDensity.current.density
+
+    // NO shadow under translucent glass (v0.2.1): it showed as a
+    // grey frame + white inner band on cards/circles/bars.
+    var m: Modifier = this
+    if (backdrop != null) {
+        m = m.onGloballyPositioned {
+            surfacePos = it.positionInRoot(); hasSurfacePos = true
+        }
+    }
+    m = m.drawBehind {
+        val outline = shape.createOutline(size, layoutDirection, this)
+        val path = Path().apply {
+            when (outline) {
+                is Outline.Rounded -> addRoundRect(outline.roundRect)
+                is Outline.Rectangle -> addRect(outline.rect)
+                is Outline.Generic -> addPath(outline.path)
+            }
+        }
+        var drewBlur = false
+        if (realBlur && backdrop != null && size.width > 0f && size.height > 0f) {
+            drewBlur = runCatching {
+                val blurPx = glassBlurPx(blurRadius.value, intensity, density)
+                    .coerceAtLeast(0.1f)
+                var effect: RenderEffect = RenderEffect.createBlurEffect(
+                    blurPx, blurPx, Shader.TileMode.CLAMP)
+                // Vibrancy: gentle saturation lift, chained under blur.
+                val cm = ColorMatrix().apply { setSaturation(1.25f) }
+                effect = RenderEffect.createChainEffect(
+                    effect,
+                    RenderEffect.createColorFilterEffect(ColorMatrixColorFilter(cm)))
+                if (lensShader != null &&
+                    shouldUseLens(Build.VERSION.SDK_INT, config.enabled, true)) {
+                    lensShader.setFloatUniform("size", size.width, size.height)
+                    lensShader.setFloatUniform("lensHeight",
+                        glassBlurPx(lensHeight.value, intensity, density))
+                    lensShader.setFloatUniform("lensAmount",
+                        glassBlurPx(lensAmount.value, intensity, density))
+                    effect = RenderEffect.createChainEffect(
+                        RenderEffect.createRuntimeShaderEffect(lensShader, "content"),
+                        effect)
+                }
+                val offset = surfacePos - backdrop.contentPos
+                effectLayer.record(
+                    IntSize(size.width.roundToInt().coerceAtLeast(1),
+                        size.height.roundToInt().coerceAtLeast(1))) {
+                    translate(-offset.x, -offset.y) { drawLayer(backdrop.layer) }
+                }
+                effectLayer.renderEffect = effect.asComposeRenderEffect()
+                clipPath(path) {
+                    drawLayer(effectLayer)
+                    drawRect(surface.copy(alpha = surfaceAlpha))
+                }
+                true
+            }.getOrDefault(false)
+        }
+        if (!drewBlur) {
+            clipPath(path) {
+                drawRect(surface.copy(
+                    alpha = glassTintAlpha(GlassTokens.FallbackAlpha, config.enabled)))
+            }
+        }
+        // Specular rim (v0.2.1): bright edge stroke so the lens
+        // rim reads over folder rows/text, not only on white.
+        drawPath(path, Color.White.copy(alpha = 0.45f),
+            style = androidx.compose.ui.graphics.drawscope.Stroke(
+                width = 1.5f * density))
+    }
+    return m.border(1.dp, border, shape)
 }
 
-/** Translucent glass-look card for use INSIDE recorded content. */
+/** Translucent glass tint for in-content surfaces (cards, chips,
+ *  search, panels inside recorded content): kit alpha + border +
+ *  highlight, never recorded blur. */
+@Composable
+fun Modifier.glassTint(
+    shape: Shape,
+    alpha: Float = GlassTokens.CardAlpha,
+    shadow: Dp = GlassTokens.CardShadow,
+): Modifier {
+    val config = LocalGlassConfig.current
+    val surface = glassSurfaceColor()
+    val border = glassBorderColor()
+    // Light theme: #FAFAFA at card alpha over white is invisible, so
+    // tint from the theme container colour family instead (kit
+    // colours adapt to the app theme); dark keeps kit #121212.
+    val bg = MaterialTheme.colorScheme.background
+    val dark = (0.299f * bg.red + 0.587f * bg.green + 0.114f * bg.blue) < 0.5f
+    val tintBase = MaterialTheme.colorScheme.surfaceContainerLow
+    // No shadow: depth via border + alpha only (v0.2.1 defect fix).
+    return this
+        .clip(shape)
+        .background(tintBase.copy(alpha = glassTintAlpha(alpha, config.enabled)), shape)
+        .border(1.dp, border, shape)
+}
+
+
+/** In-content glass card: FileSpace glassTint, CardAlpha verbatim. */
 @Composable
 fun GlassCard(
     modifier: Modifier = Modifier,
@@ -145,64 +341,40 @@ fun GlassCard(
     onClick: (() -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
-    val glassOn = LocalGlassConfig.current.enabled
-    var m = modifier
-        .shadow(GlassTokens.CardShadow, shape, clip = false)
-        .clip(shape)
-        .background(
-            GlassTokens.GlassSurface.copy(
-                alpha = if (glassOn) GlassTokens.CardAlpha else 0.97f),
-            shape)
-        .border(1.dp, GlassTokens.GlassBorder, shape)
+    var m = modifier.glassTint(shape, GlassTokens.CardAlpha)
     if (onClick != null) m = m.clickable(role = Role.Button, onClick = onClick)
     Box(m) { content() }
 }
 
-/** Translucent panel (Listen bar, toast, sheet sections): tint only —
- *  these live inside recorded content or separate windows. */
 @Composable
 fun GlassPanel(
     modifier: Modifier = Modifier,
     shape: Shape = RoundedCornerShape(26.dp),
     content: @Composable () -> Unit,
 ) {
-    val glassOn = LocalGlassConfig.current.enabled
-    Box(
-        modifier
-            .shadow(GlassTokens.CardShadow, shape, clip = false)
-            .clip(shape)
-            .background(
-                GlassTokens.GlassSurface.copy(
-                    alpha = if (glassOn) GlassTokens.PanelAlpha else 0.97f),
-                shape)
-            .border(1.dp, GlassTokens.GlassBorder, shape)
-    ) { content() }
+    Box(modifier.glassTint(shape, GlassTokens.PanelAlpha)) { content() }
 }
 
-/** Filter chip: ChipAlpha glass pill, accent when selected. */
+/** Filter chip: FileSpace ChipAlpha tint, accent selected, never wraps. */
 @Composable
 fun GlassChip(label: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Box(
-        modifier
-            .heightIn(min = 40.dp)
-            .clip(RoundedCornerShape(999.dp))
-            .background(
-                if (selected) GlassTokens.Accent.copy(alpha = 0.88f)
-                else GlassTokens.GlassSurface.copy(alpha = GlassTokens.ChipAlpha),
-                RoundedCornerShape(999.dp),
-            )
-            .border(1.dp, if (selected) GlassTokens.Accent else GlassTokens.GlassBorder,
-                RoundedCornerShape(999.dp))
+        modifier.heightIn(min = 40.dp)
+            .then(if (selected) Modifier.clip(RoundedCornerShape(999.dp))
+                .background(GlassTokens.Accent.copy(alpha = 0.88f), RoundedCornerShape(999.dp))
+                .border(1.dp, GlassTokens.Accent, RoundedCornerShape(999.dp))
+            else Modifier.glassTint(RoundedCornerShape(999.dp), GlassTokens.ChipAlpha))
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(label, style = MaterialTheme.typography.labelMedium,
-            color = if (selected) Color.White else TK.Ink, maxLines = 1)
+            color = if (selected) Color.White else TK.Ink,
+            maxLines = 1, softWrap = false)
     }
 }
 
-/** Plain icon button for inside glass bars / cards (no own backdrop). */
+/** Glass icon button inside bars/cards: FileSpace chip tint circle. */
 @Composable
 fun BarIconButton(
     icon: ImageVector,
@@ -210,18 +382,20 @@ fun BarIconButton(
     modifier: Modifier = Modifier,
     tint: Color? = null,
     badge: Int = 0,
+    size: Dp = 48.dp,
     onClick: () -> Unit,
 ) {
-    Box(modifier.size(48.dp)) {
+    Box(modifier.size(size)) {
         Box(
-            Modifier.size(48.dp)
+            Modifier.size(size)
+                .glassTint(CircleShape, GlassTokens.ChipAlpha)
                 .clip(CircleShape)
                 .clickable(role = Role.Button, onClick = onClick)
                 .semantics { contentDescription = description },
             contentAlignment = Alignment.Center,
         ) {
             Icon(icon, contentDescription = null, tint = tint ?: TK.Ink,
-                modifier = Modifier.size(24.dp))
+                modifier = Modifier.size(size * 0.52f))
         }
         if (badge > 0) {
             Box(Modifier.align(Alignment.TopEnd).padding(top = 2.dp, end = 2.dp)
@@ -234,8 +408,7 @@ fun BarIconButton(
     }
 }
 
-/** Pill glass button; primary = accent. Tint only (backdrop=null) when
- *  inside recorded content or a separate window. */
+/** Pill glass button: FileSpace chip tint / accent primary. */
 @Composable
 fun GlassButton(
     text: String,
@@ -246,16 +419,12 @@ fun GlassButton(
     enabled: Boolean = true,
 ) {
     Row(
-        modifier
-            .heightIn(min = 48.dp)
-            .clip(RoundedCornerShape(999.dp))
-            .background(
-                if (primary) GlassTokens.Accent.copy(alpha = if (enabled) 0.88f else 0.35f)
-                else GlassTokens.GlassSurface.copy(alpha = GlassTokens.ChipAlpha),
-                RoundedCornerShape(999.dp),
-            )
-            .border(1.dp, if (primary) GlassTokens.Accent else GlassTokens.GlassBorder,
-                RoundedCornerShape(999.dp))
+        modifier.heightIn(min = 48.dp)
+            .then(if (primary) Modifier.clip(RoundedCornerShape(999.dp))
+                .background(GlassTokens.Accent.copy(alpha = if (enabled) 0.88f else 0.35f),
+                    RoundedCornerShape(999.dp))
+                .border(1.dp, GlassTokens.Accent, RoundedCornerShape(999.dp))
+            else Modifier.glassTint(RoundedCornerShape(999.dp), GlassTokens.ChipAlpha))
             .clickable(role = Role.Button, enabled = enabled, onClick = onClick)
             .padding(horizontal = 20.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -267,50 +436,76 @@ fun GlassButton(
                 modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(8.dp))
         }
-        Text(
-            text, style = MaterialTheme.typography.bodyMedium,
+        Text(text, style = MaterialTheme.typography.bodyMedium,
             fontWeight = FontWeight.SemiBold,
             color = if (primary) Color.White else TK.Ink,
-            maxLines = 2, overflow = TextOverflow.Ellipsis,
-        )
+            maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 
-/** iOS-style switch (kit LumaSwitch, 0.82 scale). */
+/** Tint bar inside recorded content (reader/settings top bars). */
 @Composable
-fun GlassSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit, description: String) {
-    // Translucent iPhone glass toggle: spring thumb with overshoot.
-    val fraction by androidx.compose.animation.core.animateFloatAsState(
-        targetValue = if (checked) 1f else 0f,
+fun Modifier.glassTintBar(shape: Shape = RoundedCornerShape(999.dp)): Modifier =
+    this.glassTint(shape, GlassTokens.PanelAlpha)
+
+/** iPhone glass toggle (v0.2.1): translucent track, glass thumb
+ *  with lens rim highlight, spring slide, tap + drag thumb.
+ *  Single surface, readable light/dark. */
+@Composable
+fun GlassSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit,
+                description: String = "") {
+    val config = LocalGlassConfig.current
+    val offset by androidx.compose.animation.core.animateDpAsState(
+        targetValue = if (checked) 20.dp else 0.dp,
         animationSpec = androidx.compose.animation.core.spring(
-            dampingRatio = 0.55f, stiffness = 380f),
-        label = "glassToggle")
+            dampingRatio = 0.75f, stiffness = 600f), label = "glassSwitch")
+    var dragX by remember { mutableStateOf<Float?>(null) }
     Box(
-        Modifier.size(width = 54.dp, height = 32.dp)
-            .clip(RoundedCornerShape(999.dp))
-            .background(
-                if (checked) GlassTokens.Accent.copy(alpha = 0.75f)
-                else TK.Muted.copy(alpha = 0.35f),
-                RoundedCornerShape(999.dp))
-            .border(1.dp, GlassTokens.GlassBorder, RoundedCornerShape(999.dp))
-            .clickable(role = Role.Switch) { onCheckedChange(!checked) }
-            .semantics { contentDescription = description },
+        Modifier.size(width = 51.dp, height = 48.dp)
+            .semantics {
+                contentDescription = description
+                role = Role.Switch
+            }
+            .pointerInput(checked) {
+                detectTapGestures { onCheckedChange(!checked) }
+            }
+            .pointerInput(checked) {
+                detectHorizontalDragGestures(
+                    onDragStart = { dragX = it.x },
+                    onHorizontalDrag = { change, _ ->
+                        change.consume(); dragX = change.position.x },
+                    onDragEnd = {
+                        val x = dragX ?: 0f
+                        onCheckedChange(x > size.width / 2f); dragX = null },
+                    onDragCancel = { dragX = null },
+                )
+            },
         contentAlignment = Alignment.CenterStart,
     ) {
-        Box(
-            Modifier.offset(x = (3 + 22 * fraction).dp)
-                .size(26.dp)
-                .shadow(3.dp, CircleShape)
-                .clip(CircleShape)
-                .background(Color.White.copy(alpha = 0.92f), CircleShape)
-                .border(1.dp, GlassTokens.GlassBorder, CircleShape))
+        // Translucent glass track.
+        Box(Modifier.size(width = 51.dp, height = 31.dp)
+            .clip(RoundedCornerShape(999.dp))
+            .background(
+                if (checked) Color(0xFF30C453).copy(
+                    alpha = if (config.enabled) 0.62f else 1f) // kit v2 R13
+                else MaterialTheme.colorScheme.onSurfaceVariant.copy(
+                    alpha = if (config.enabled) 0.34f else 0.45f),
+                RoundedCornerShape(999.dp))
+            .border(1.dp, Color.White.copy(alpha = 0.45f),
+                RoundedCornerShape(999.dp)))
+        // Glass thumb with lens rim.
+        Box(Modifier.offset(x = 2.dp + offset)
+            .size(27.dp)
+            .shadow(2.dp, CircleShape)
+            .clip(CircleShape)
+            .background(Color.White.copy(
+                alpha = if (config.enabled) 0.94f else 1f), CircleShape)
+            .border(1.dp, Color.White.copy(alpha = 0.7f), CircleShape))
     }
 }
 
-/**
- * iOS-style slider from the kit (continuous track, visible 26dp thumb,
- * 48dp target, tap + drag) — used for glass intensity.
- */
+/** iOS-style slider (kit LumaSlider): continuous track, visible
+ *  26dp thumb, 48dp target, tap + drag, accessibility progress. */
 @Composable
 fun GlassSlider(
     value: Float,
@@ -329,9 +524,7 @@ fun GlassSlider(
         return valueRange.start + f * span
     }
     BoxWithConstraints(
-        modifier
-            .fillMaxWidth()
-            .height(48.dp)
+        modifier.fillMaxWidth().height(48.dp)
             .semantics {
                 progressBarRangeInfo = ProgressBarRangeInfo(value, valueRange)
                 setProgress { target ->
@@ -362,40 +555,23 @@ fun GlassSlider(
         contentAlignment = Alignment.CenterStart,
     ) {
         val trackWidth = maxWidth
-        Box(
-            Modifier.fillMaxWidth().height(6.dp)
-                .clip(RoundedCornerShape(999.dp))
-                .background(TK.Muted.copy(alpha = 0.35f)),
-        )
-        val fillWidth = 13.dp + (trackWidth - 26.dp) * fraction
-        Box(
-            Modifier.width(fillWidth).height(6.dp)
-                .clip(RoundedCornerShape(999.dp))
-                .background(GlassTokens.Accent),
-        )
-        Box(
-            Modifier
-                .offset(x = (trackWidth - 26.dp) * fraction)
-                .size(26.dp)
-                .shadow(3.dp, CircleShape)
-                .clip(CircleShape)
-                .background(Color.White, CircleShape)
-                .border(1.dp, TK.Hairline, CircleShape),
-        )
+        Box(Modifier.fillMaxWidth().height(6.dp)
+            .clip(RoundedCornerShape(999.dp))
+            .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)))
+        Box(Modifier.size(width = 13.dp + (trackWidth - 26.dp) * fraction, height = 6.dp)
+            .clip(RoundedCornerShape(999.dp))
+            .background(Color(0xFF0A84FF)))
+        Box(Modifier.offset(x = (trackWidth - 26.dp) * fraction)
+            .size(26.dp)
+            .shadow(3.dp, CircleShape)
+            .clip(CircleShape)
+            .background(Color.White, CircleShape)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape))
     }
 }
 
-/** Translucent glass toolbar tint for bars INSIDE recorded content
- *  (reader top bar, screen top bars) — never drawBackdrop there. */
-@Composable
-fun Modifier.glassTintBar(shape: Shape = RoundedCornerShape(999.dp)): Modifier {
-    val glassOn = LocalGlassConfig.current.enabled
-    return this
-        .shadow(GlassTokens.CardShadow, shape, clip = false)
-        .clip(shape)
-        .background(
-            GlassTokens.GlassSurface.copy(
-                alpha = if (glassOn) GlassTokens.PanelAlpha else 0.97f),
-            shape)
-        .border(1.dp, GlassTokens.GlassBorder, shape)
-}
+/** Tab-pill drag: fraction across pill -> tab index (midpoint
+ *  crossing switches highlight; release commits). Pure/tested. */
+fun tabIndexForFraction(fraction: Float, count: Int): Int =
+    if (count <= 1) 0 else (fraction.coerceIn(0f, 0.999f) * count).toInt()
+        .coerceIn(0, count - 1)

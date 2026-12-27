@@ -46,6 +46,7 @@ fun TechKuraTheme(
         background = TK.Bg, onBackground = TK.Ink,
         surface = glassContainer, onSurface = TK.Ink,
         surfaceContainer = glassContainer,
+        surfaceContainerLow = Color(0xFFFAFAFA),
         surfaceContainerHigh = glassContainer,
         surfaceVariant = TK.ChipBg, onSurfaceVariant = TK.Muted,
         outline = TK.Hairline,

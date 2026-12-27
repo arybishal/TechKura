@@ -46,8 +46,6 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import com.kyant.backdrop.backdrops.layerBackdrop
-import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 
 enum class Tab(val label: String, val icon: ImageVector) {
     Home("Home", Icons.Home), News("News", Icons.News),
@@ -94,7 +92,7 @@ class AppState(val prefs: Prefs) {
     var aiCategory by mutableStateOf("All")
     var appsSection by mutableStateOf("All")
     var news by mutableStateOf<List<NewsItem>>(prefs.cachedNews())
-    var loadingNews by mutableStateOf(false)
+    var loadingNews by mutableStateOf(System.currentTimeMillis() - prefs.lastNewsRefresh > 30L * 60 * 1000)
     var newsError by mutableStateOf<String?>(null)
     var savedIds by mutableStateOf(prefs.savedArticles())
     var updateInfo by mutableStateOf<UpdateInfo?>(null)
@@ -103,7 +101,7 @@ class AppState(val prefs: Prefs) {
     var toast by mutableStateOf<String?>(null)
     var glassEnabled by mutableStateOf(prefs.glassEnabled)
     var glassIntensity by mutableStateOf(prefs.glassIntensity)
-    var offlineBodyIds by mutableStateOf<Set<String>>(prefs.cachedBodies().keys)
+    var offlineBodyIds by mutableStateOf<Set<String>>(prefs.cachedBodies().filterValues { ArticleExtract.isFull(it.body.length) }.keys)
     var offlineBytes by mutableStateOf(prefs.offlineCacheBytes())
     var offlineImageCount by mutableStateOf(prefs.cachedImageCount())
     var prefetchingBodies by mutableStateOf(false)
@@ -115,7 +113,7 @@ class AppState(val prefs: Prefs) {
 
     fun refreshAlerts() { alerts = prefs.alerts() }
     fun refreshOfflineStats() {
-        offlineBodyIds = prefs.cachedBodies().keys
+        offlineBodyIds = prefs.cachedBodies().filterValues { ArticleExtract.isFull(it.body.length) }.keys
         offlineBytes = prefs.offlineCacheBytes()
         offlineImageCount = prefs.cachedImageCount()
     }
@@ -312,12 +310,9 @@ fun TechKuraApp(open: String = "", articleId: String = "") {
                 // Liquid Glass topology (crash-safe): ONLY the screen
                 // content is recorded; glass masthead + floating dock
                 // are siblings ABOVE it (the two real-blur surfaces).
-                val backdrop = rememberLayerBackdrop {
-                    drawRect(TK.Bg); drawContent()
-                }
+val backdrop = rememberGlassBackdrop()
                 Box(Modifier.fillMaxSize()) {
-                    Box(Modifier.fillMaxSize().layerBackdrop(backdrop)
-                        .padding(top = 142.dp, bottom = 96.dp)) {
+                    Box(Modifier.fillMaxSize().recordGlassContent(backdrop)) {
                         when (val ov = state.overlay) {
                             is Overlay.Article -> ArticleScreen(state, ov.item)
                             Overlay.Settings -> SettingsScreen(state)
@@ -360,52 +355,66 @@ fun TechKuraApp(open: String = "", articleId: String = "") {
  * The old dark navy bar made text hard to read on device.
  */
 @Composable
-fun Masthead(state: AppState, backdrop: com.kyant.backdrop.Backdrop, onRefresh: () -> Unit) {
+fun Masthead(state: AppState, backdrop: GlassBackdrop, onRefresh: () -> Unit) {
     // Floating glass masthead: sibling ABOVE the recorded content,
     // real backdrop blur + lens edge bend (kit tokens).
     Column(
         Modifier.fillMaxWidth().statusBarsPadding()
-            .padding(horizontal = 14.dp, vertical = 8.dp)
-            .glassSurface(backdrop, RoundedCornerShape(28.dp))
-            .padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp)
+            .padding(horizontal = 14.dp, vertical = 6.dp)
+            .glassSurface(backdrop, RoundedCornerShape(26.dp))
+            .padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp)
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Image(painterResource(R.drawable.logo_symbol), contentDescription = "TechKura logo",
-                modifier = Modifier.size(42.dp).clip(RoundedCornerShape(12.dp)))
+                modifier = Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)))
             Spacer(Modifier.width(11.dp))
             Column(Modifier.weight(1f)) {
                 Text("TechKura", color = TK.Ink, fontFamily = FontFamily.Serif,
-                    fontWeight = FontWeight.ExtraBold, fontSize = 25.sp, lineHeight = 27.sp)
+                    fontWeight = FontWeight.ExtraBold, fontSize = 21.sp, lineHeight = 23.sp)
                 Text("TECH \u00b7 AI \u00b7 APPS \u00b7 LAUNCHES", color = TK.Muted,
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontSize = 9.sp, letterSpacing = 0.3.sp),
                     maxLines = 1, softWrap = false)
             }
-            BarIconButton(Icons.Search, "Search news") { state.push(Overlay.Search) }
-            BarIconButton(Icons.Bell, "Notifications", badge = state.unreadAlerts) {
+            BarIconButton(Icons.Search, "Search news", size = 42.dp) { state.push(Overlay.Search) }
+            BarIconButton(Icons.Bell, "Notifications", badge = state.unreadAlerts, size = 42.dp) {
                 state.push(Overlay.Notifications)
             }
-            BarIconButton(Icons.Refresh, "Refresh live data", onClick = onRefresh)
+            BarIconButton(Icons.Refresh, "Refresh live data", size = 42.dp, onClick = onRefresh)
         }
         Row(Modifier.fillMaxWidth().padding(start = 2.dp, end = 10.dp, top = 4.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.clip(RoundedCornerShape(999.dp))
-                .background(GlassTokens.GlassSurface.copy(alpha = GlassTokens.ChipAlpha))
+            Row(Modifier.clip(RoundedCornerShape(999.dp))
+                .background(TK.Accent.copy(alpha = 0.14f))
+                .border(1.dp, TK.Accent.copy(alpha = 0.35f), RoundedCornerShape(999.dp))
                 .clickable { state.goTab(Tab.Apps) }
-                .padding(horizontal = 12.dp, vertical = 6.dp)) {
-                Text("Trending apps  \u25be",
-                    color = TK.Accent, style = MaterialTheme.typography.labelMedium)
+                .padding(horizontal = 10.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Apps, contentDescription = null, tint = TK.Accent,
+                    modifier = Modifier.size(15.dp))
+                Spacer(Modifier.width(5.dp))
+                Text("Trending apps \u203a",
+                    color = TK.Accent, style = MaterialTheme.typography.labelMedium,
+                    maxLines = 1, softWrap = false)
             }
             Spacer(Modifier.width(10.dp))
             val dateLabel = remember {
                 java.text.SimpleDateFormat("EEE, d MMM", java.util.Locale.ENGLISH)
                     .format(java.util.Date())
             }
+            val offlineAi = state.news.count {
+                it.id in state.offlineBodyIds && AiClassify.isAi(it) }
+            val offlineTech = (state.offlineBodyIds.size - offlineAi).coerceAtLeast(0)
             Text(
-                "$dateLabel \u00b7 ${state.offlineBodyIds.size} stories offline" +
-                    if (state.loadingNews) " \u00b7 updating\u2026" else "",
+                "$dateLabel \u00b7 $offlineTech tech + $offlineAi AI offline" +
+                    when {
+                        state.loadingNews -> " \u00b7 updating\u2026"
+                        state.prefs.lastNewsRefresh > 0 ->
+                            " \u00b7 updated ${timeAgo(state.prefs.lastNewsRefresh)}"
+                        else -> ""
+                    },
                 color = TK.Muted, style = MaterialTheme.typography.bodySmall,
-                maxLines = 1, modifier = Modifier.weight(1f),
+                maxLines = 1, softWrap = false, modifier = Modifier.weight(1f),
             )
         }
     }
@@ -425,7 +434,7 @@ fun SearchScreen(state: AppState) {
             it.sourceName.contains(q, true) ||
             it.sections.any { sec -> sec.contains(q, true) }
     }.take(30)
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().padding(top = 104.dp)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically) {
             BarIconButton(Icons.Back, "Back") { state.popOverlay() }
@@ -446,7 +455,7 @@ fun SearchScreen(state: AppState) {
             )
         }
         LazyColumn(Modifier.fillMaxSize(), state = state.searchList,
-            contentPadding = PaddingValues(bottom = 20.dp)) {
+            contentPadding = PaddingValues(bottom = 96.dp)) {
             if (q.isBlank()) {
                 item {
                     Text("Search ${state.news.size} saved stories — works offline too.", color = TK.Muted,
@@ -472,7 +481,7 @@ fun SearchScreen(state: AppState) {
 }
 
 @Composable
-fun BottomNav(state: AppState, backdrop: com.kyant.backdrop.Backdrop) {
+fun BottomNav(state: AppState, backdrop: GlassBackdrop) {
     // Floating glass dock: sibling ABOVE recorded content, real blur +
     // lens edge bend. Drag-slide: pill indicator follows the finger
     // without lifting, release commits the nearest tab.
@@ -492,8 +501,8 @@ fun BottomNav(state: AppState, backdrop: com.kyant.backdrop.Backdrop) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
         BoxWithConstraints(
             Modifier.fillMaxWidth().navigationBarsPadding()
-                .padding(horizontal = 20.dp, vertical = 14.dp)
-                .height(64.dp)
+                .padding(horizontal = 20.dp, vertical = 12.dp)
+                .height(60.dp)
                 .glassSurface(backdrop, RoundedCornerShape(999.dp))
                 .onSizeChanged {
                     dockWidthPx = it.width.toFloat().coerceAtLeast(1f)
@@ -519,12 +528,12 @@ fun BottomNav(state: AppState, backdrop: com.kyant.backdrop.Backdrop) {
         ) {
             val itemW = (maxWidth - 0.dp) / tabs.size
             Box(
-                Modifier.offset(x = itemW * indicator)
-                    .width(itemW).height(52.dp)
+                Modifier.offset(x = itemW * indicator + 5.dp)
+                    .width(itemW - 10.dp).height(44.dp)
                     .clip(RoundedCornerShape(999.dp))
-                    .background(TK.Accent.copy(alpha = 0.18f),
+                    .background(TK.Accent.copy(alpha = GlassTokens.SelectedAlpha),
                         RoundedCornerShape(999.dp))
-                    .border(1.dp, TK.Accent.copy(alpha = 0.25f),
+                    .border(1.dp, TK.Accent.copy(alpha = 0.35f),
                         RoundedCornerShape(999.dp)))
             Row(Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically) {
@@ -650,7 +659,7 @@ fun NewsRow(state: AppState, item: NewsItem, showThumb: Boolean = true) {
             EllipsisText(item.title, MaterialTheme.typography.titleMedium, 3)
             if (item.summary.isNotBlank()) {
                 Spacer(Modifier.height(4.dp))
-                EllipsisText(item.summary, MaterialTheme.typography.bodySmall, 2, TK.Muted)
+                EllipsisText(displaySummary(item.summary), MaterialTheme.typography.bodySmall, 2, TK.Muted)
             }
             Spacer(Modifier.height(6.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -669,13 +678,36 @@ fun NewsRow(state: AppState, item: NewsItem, showThumb: Boolean = true) {
                         color = TK.Green)
                 }
             }
-            Spacer(Modifier.height(8.dp))
-            Box(Modifier.clip(RoundedCornerShape(999.dp))
-                .background(TK.Accent.copy(alpha = 0.88f))
-                .clickable { state.push(Overlay.Article(item)) }
-                .padding(horizontal = 14.dp, vertical = 7.dp)) {
-                Text("Read article \u203a", color = Color.White,
-                    style = MaterialTheme.typography.labelMedium)
+            Spacer(Modifier.height(4.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Read \u203a", color = TK.Accent,
+                    style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.clickable { state.push(Overlay.Article(item)) }
+                        .padding(vertical = 6.dp, horizontal = 2.dp))
+                Spacer(Modifier.weight(1f))
+                val ctx = LocalContext.current
+                val saved = item.id in state.savedIds
+                Box(Modifier.size(36.dp).clip(RoundedCornerShape(999.dp))
+                    .background(TK.Accent.copy(alpha = 0.10f))
+                    .clickable { state.toggleSaved(item.id)
+                        state.toast = if (saved) "Removed from Saved" else "Saved" },
+                    contentAlignment = Alignment.Center) {
+                    Icon(Icons.Bookmark, contentDescription = if (saved) "Saved" else "Save",
+                        tint = if (saved) TK.Accent else TK.Ink, modifier = Modifier.size(18.dp))
+                }
+                Spacer(Modifier.width(6.dp))
+                Box(Modifier.size(36.dp).clip(RoundedCornerShape(999.dp))
+                    .background(TK.Accent.copy(alpha = 0.10f))
+                    .clickable {
+                        val send = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_TEXT, "${item.title}\n${item.link}")
+                        }
+                        ctx.startActivity(Intent.createChooser(send, "Share article"))
+                    }, contentAlignment = Alignment.Center) {
+                    Icon(Icons.Share, contentDescription = "Share",
+                        tint = TK.Ink, modifier = Modifier.size(18.dp))
+                }
             }
         }
         if (showThumb && item.imageUrl != null) {
@@ -689,7 +721,7 @@ fun NewsRow(state: AppState, item: NewsItem, showThumb: Boolean = true) {
 @Composable
 fun HomeScreen(state: AppState, onRefresh: () -> Unit) {
     val news = state.news
-    LazyColumn(Modifier.fillMaxSize(), state = state.homeList) {
+    LazyColumn(Modifier.fillMaxSize(), state = state.homeList, contentPadding = PaddingValues(top = 112.dp, bottom = 96.dp)) {
         item {
             if (state.loadingNews && news.isEmpty()) {
                 Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) {
@@ -716,7 +748,7 @@ fun HomeScreen(state: AppState, onRefresh: () -> Unit) {
                     onClick = { state.push(Overlay.Article(hero)) },
                 ) {
                 Column(Modifier.fillMaxWidth()) {
-                    if (!hero.imageUrl.isNullOrBlank()) NetImage(hero.imageUrl, Modifier.fillMaxWidth().height(220.dp), showPlaceholder = false)
+                    if (!hero.imageUrl.isNullOrBlank()) NetImage(hero.imageUrl, Modifier.fillMaxWidth().height(220.dp), showPlaceholder = false, zoom = 1.28f, alignment = Alignment.TopCenter)
                     Column(Modifier.padding(16.dp)) {
                         Text("TOP STORY · ${hero.sourceName.uppercase()}",
                             style = MaterialTheme.typography.labelSmall, color = TK.Accent)
@@ -724,7 +756,7 @@ fun HomeScreen(state: AppState, onRefresh: () -> Unit) {
                         Text(hero.title, style = MaterialTheme.typography.titleLarge, color = TK.Ink)
                         if (hero.summary.isNotBlank()) {
                             Spacer(Modifier.height(6.dp))
-                            EllipsisText(hero.summary, MaterialTheme.typography.bodyMedium, 3, TK.Muted)
+                            EllipsisText(displaySummary(hero.summary), MaterialTheme.typography.bodyMedium, 3, TK.Muted)
                         }
                         Spacer(Modifier.height(8.dp))
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -778,7 +810,12 @@ fun HomeScreen(state: AppState, onRefresh: () -> Unit) {
         item { RecentlyLaunchedSection(state) }
         item { TrendingAppsSection(state) }
         item { SectionHeader("Latest News", "See all") { state.goTab(Tab.News) } }
-        items(news.filter { it.id != (news.firstOrNull { n -> !n.imageUrl.isNullOrBlank() } ?: news.firstOrNull())?.id }.take(12), key = { it.id }) { item -> NewsRow(state, item) }
+        items(news.filter { item ->
+            val heroId2 = (news.firstOrNull { n -> !n.imageUrl.isNullOrBlank() } ?: news.firstOrNull())?.id
+            val topAiId = AiClassify.todayDigest(news).topStories
+                .firstOrNull { it.id != heroId2 }?.id
+            item.id != heroId2 && item.id != topAiId
+        }.take(12), key = { it.id }) { item -> NewsRow(state, item) }
         item {
             Text("Live data · last updated ${timeAgo(state.prefs.lastNewsRefresh).ifBlank { "—" }}",
                 style = MaterialTheme.typography.bodySmall, color = TK.Muted,
@@ -791,16 +828,13 @@ fun HomeScreen(state: AppState, onRefresh: () -> Unit) {
 fun NewsScreen(state: AppState, onRefresh: () -> Unit) {
     var category by remember { mutableStateOf(state.newsCategory) }
     val cats = listOf("All", "AI", "Phones", "Android", "Reviews", "Gadgets", "Tech")
-    val filtered = if (category == "All") state.news else state.news.filter { it.category == category }
-    Column(Modifier.fillMaxSize()) {
-        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(cats) { cat ->
-                GlassChip(cat, cat == category) {
-                    category = cat; state.newsCategory = cat
-                }
-            }
-        }
+    val filtered = when (category) {
+        "All" -> state.news.filter { !AiClassify.isAi(it) }
+        "AI" -> state.news.filter { AiClassify.isAi(it) }
+        else -> state.news.filter { it.category == category }
+    }
+    Column(Modifier.fillMaxSize().padding(top = 104.dp)) {
+        ChipScrollRow(cats, category) { cat -> category = cat; state.newsCategory = cat }
         if (state.loadingNews) LinearProgressIndicator(Modifier.fillMaxWidth(), color = TK.Accent)
         if (filtered.isEmpty() && !state.loadingNews) {
             Column(Modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -811,7 +845,7 @@ fun NewsScreen(state: AppState, onRefresh: () -> Unit) {
                 }
             }
         }
-        LazyColumn(Modifier.fillMaxSize(), state = state.newsList) {
+        LazyColumn(Modifier.fillMaxSize(), state = state.newsList, contentPadding = PaddingValues(bottom = 96.dp)) {
             items(filtered, key = { it.id }) { item -> NewsRow(state, item) }
         }
     }
@@ -828,7 +862,7 @@ fun ArticleScreen(state: AppState, item: NewsItem) {
             when {
                 cached != null -> cached.body.split("\n\n").filter { it.isNotBlank() }
                 item.body.length > 400 -> item.body.split("\n\n").filter { it.isNotBlank() }
-                item.summary.isNotBlank() -> listOf(item.summary)
+                item.summary.isNotBlank() -> listOf(displaySummary(item.summary))
                 else -> emptyList()
             }
         )
@@ -868,7 +902,7 @@ fun ArticleScreen(state: AppState, item: NewsItem) {
             loading = false
         }
     }
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().padding(top = 104.dp, bottom = 84.dp)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)
             .glassTintBar(),
             verticalAlignment = Alignment.CenterVertically) {
@@ -893,7 +927,7 @@ fun ArticleScreen(state: AppState, item: NewsItem) {
         }
         ListenBar(state, item.title, paragraphs)
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-            if (!heroImage.isNullOrBlank()) NetImage(heroImage, Modifier.fillMaxWidth().height(230.dp), showPlaceholder = false)
+            if (!heroImage.isNullOrBlank()) NetImage(heroImage, Modifier.fillMaxWidth().height(230.dp), showPlaceholder = false, zoom = 1.28f, alignment = Alignment.TopCenter)
             SelectionContainer {
             Column(Modifier.padding(18.dp)) {
                 Text("${item.category.uppercase()} · ${item.sourceName.uppercase()} · ${timeAgo(item.publishedAt).uppercase()}",
@@ -921,6 +955,14 @@ fun ArticleScreen(state: AppState, item: NewsItem) {
                     Text("SUMMARY — full article " +
                         if (loading) "loading below…" else "could not be loaded yet",
                         style = MaterialTheme.typography.labelSmall, color = TK.Accent)
+                    Spacer(Modifier.height(8.dp))
+                    if (!loading) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedButton(onClick = { retryTick++ }) {
+                            Text("Retry full article", color = TK.Accent) }
+                        OutlinedButton(onClick = {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(item.link)))
+                        }) { Text("Open original", color = TK.Accent) }
+                    }
                     Spacer(Modifier.height(8.dp))
                 }
                 paragraphs.forEachIndexed { paraIndex, para ->
@@ -1004,17 +1046,10 @@ fun AiScreen(state: AppState, onRefresh: () -> Unit) {
     val digest = remember(state.news) { AiClassify.todayDigest(state.news) }
     val filtered = if (category == "All") aiNews
         else aiNews.filter { AiClassify.category(it) == category }
-    Column(Modifier.fillMaxSize()) {
-        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(AiClassify.categories) { cat ->
-                GlassChip(cat, cat == category) {
-                    category = cat; state.aiCategory = cat
-                }
-            }
-        }
+    Column(Modifier.fillMaxSize().padding(top = 104.dp)) {
+        ChipScrollRow(AiClassify.categories, category) { cat -> category = cat; state.aiCategory = cat }
         if (state.loadingNews) LinearProgressIndicator(Modifier.fillMaxWidth(), color = TK.Accent)
-        LazyColumn(Modifier.fillMaxSize(), state = state.aiList) {
+        LazyColumn(Modifier.fillMaxSize(), state = state.aiList, contentPadding = PaddingValues(bottom = 96.dp)) {
             if (category == "All") {
                 item {
                     SelectionContainer {
@@ -1104,8 +1139,48 @@ fun MoreScreen(state: AppState) {
         menuRow("Settings", "Topics, updates, offline data, recent features",
             Icons.Settings) { state.push(Overlay.Settings) },
     )
-    LazyColumn(Modifier.fillMaxSize(), state = state.moreList) {
+    LazyColumn(Modifier.fillMaxSize(), state = state.moreList, contentPadding = PaddingValues(top = 112.dp, bottom = 96.dp)) {
         item { SectionHeader("More") }
+        item {
+            val scope = rememberCoroutineScope()
+            var checking by remember { mutableStateOf(false) }
+            Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                @Composable
+                fun shortcut(label: String, icon: ImageVector, action: () -> Unit) {
+                    GlassCard(modifier = Modifier.weight(1f), onClick = action) {
+                        Column(Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally) {
+                            Icon(icon, contentDescription = label, tint = TK.Accent,
+                                modifier = Modifier.size(24.dp))
+                            Spacer(Modifier.height(6.dp))
+                            Text(label, style = MaterialTheme.typography.labelMedium,
+                                color = TK.Ink, maxLines = 1, softWrap = false)
+                        }
+                    }
+                }
+                shortcut("Search", Icons.Search) { state.push(Overlay.Search) }
+                shortcut("Saved", Icons.Bookmark) { state.push(Overlay.Saved) }
+                shortcut(if (checking) "Checking" else "Update", Icons.Refresh) {
+                    if (!checking) { checking = true; scope.launch {
+                        val info = Updater.check(); checking = false
+                        if (info != null) state.updateInfo = info
+                        else state.toast = "You are on the latest version."
+                    } }
+                }
+                GlassCard(modifier = Modifier.weight(1f)) {
+                    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally) {
+                        GlassSwitch(state.glassEnabled, { v ->
+                            state.glassEnabled = v; state.prefs.glassEnabled = v
+                        }, "Liquid Glass on or off")
+                        Spacer(Modifier.height(4.dp))
+                        Text("Glass", style = MaterialTheme.typography.labelMedium,
+                            color = TK.Ink, maxLines = 1, softWrap = false)
+                    }
+                }
+            }
+        }
         items(rows) { (info, action) ->
             val (title, sub, icon) = info
             GlassCard(
@@ -1130,8 +1205,9 @@ fun MoreScreen(state: AppState) {
             }
         }
         item {
+            val offAi = state.news.count { it.id in state.offlineBodyIds && AiClassify.isAi(it) }
             Text("TechKura ${BuildConfig.VERSION_NAME} · live data · " +
-                "${state.offlineBodyIds.size} articles saved for offline reading",
+                "${(state.offlineBodyIds.size - offAi).coerceAtLeast(0)} tech + $offAi AI articles saved offline (full text)",
                 style = MaterialTheme.typography.bodySmall, color = TK.Muted,
                 modifier = Modifier.padding(16.dp))
         }
@@ -1143,7 +1219,7 @@ fun SettingsScreen(state: AppState) {
     val scope = rememberCoroutineScope()
     var checking by remember { mutableStateOf(false) }
     var checkMsg by remember { mutableStateOf<String?>(null) }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 104.dp, bottom = 96.dp)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)
             .glassTintBar(),
             verticalAlignment = Alignment.CenterVertically) {

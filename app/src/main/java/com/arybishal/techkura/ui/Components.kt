@@ -13,6 +13,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -39,7 +43,7 @@ private fun decodeSampled(bytes: ByteArray): androidx.compose.ui.graphics.ImageB
  * network at all; a network load also saves the file for next time.
  */
 @Composable
-fun NetImage(url: String?, modifier: Modifier = Modifier, contentScale: ContentScale = ContentScale.Crop, showPlaceholder: Boolean = true) {
+fun NetImage(url: String?, modifier: Modifier = Modifier, contentScale: ContentScale = ContentScale.Crop, showPlaceholder: Boolean = true, zoom: Float = 1.16f, alignment: Alignment = Alignment.Center) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var bmp by remember(url) { mutableStateOf(url?.let { bitmapCache[it] }) }
     LaunchedEffect(url) {
@@ -64,7 +68,15 @@ fun NetImage(url: String?, modifier: Modifier = Modifier, contentScale: ContentS
     }
     val b = bmp
     if (b != null) {
-        Image(b, contentDescription = null, modifier = modifier, contentScale = contentScale)
+        Box(modifier.clip(RoundedCornerShape(0.dp))) {
+            Image(b, contentDescription = null,
+                modifier = Modifier.matchParentSize().graphicsLayer {
+                    scaleX = zoom; scaleY = zoom
+                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(
+                        0.5f, if (alignment == Alignment.TopCenter) 0f else 0.5f)
+                },
+                contentScale = ContentScale.Crop, alignment = alignment)
+        }
     } else if (showPlaceholder) {
         Box(modifier.background(TK.ChipBg), contentAlignment = Alignment.Center) {
             Text("TK", color = TK.Accent, fontWeight = FontWeight.ExtraBold,
@@ -141,4 +153,26 @@ fun timeAgo(epochMs: Long): String {
 @Composable
 fun EllipsisText(text: String, style: androidx.compose.ui.text.TextStyle, maxLines: Int, color: Color = TK.Ink) {
     Text(text, style = style, color = color, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
+}
+
+/** Cached summaries re-cleaned on every display (v2.2.3). */
+fun displaySummary(raw: String): String =
+    com.arybishal.techkura.data.Rss.cleanSummary(raw)
+
+/** Chip row that scrolls horizontally with a right fade + chevron hint. */
+@Composable
+fun ChipScrollRow(options: List<String>, selected: String, onSelect: (String) -> Unit) {
+    Box(Modifier.fillMaxWidth()) {
+        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(options) { opt -> GlassChip(opt, opt == selected) { onSelect(opt) } }
+        }
+        Box(Modifier.align(Alignment.CenterEnd).width(44.dp).height(52.dp)
+            .background(Brush.horizontalGradient(
+                listOf(Color.Transparent, TK.Bg.copy(alpha = 0.92f)))),
+            contentAlignment = Alignment.CenterEnd) {
+            Text("›", color = TK.Muted, fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(end = 6.dp))
+        }
+    }
 }
