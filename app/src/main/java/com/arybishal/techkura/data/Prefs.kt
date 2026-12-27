@@ -180,8 +180,16 @@ class Prefs(context: Context) {
 
 
 
-    fun alerts(): List<AlertItem> =
-        Alerts.prune(Alerts.decode(readFile("alerts.json")), System.currentTimeMillis())
+    fun alerts(): List<AlertItem> {
+        var list = Alerts.decode(readFile("alerts.json"))
+        if (!sp.getBoolean("alerts_migrated_v223", false)) {
+            list = Alerts.migrateMarkAllRead(list)
+            writeFile("alerts.json", Alerts.encode(
+                Alerts.prune(list, System.currentTimeMillis())))
+            sp.edit().putBoolean("alerts_migrated_v223", true).commit()
+        }
+        return Alerts.prune(list, System.currentTimeMillis())
+    }
 
     fun saveAlerts(list: List<AlertItem>) {
         writeFile("alerts.json", Alerts.encode(

@@ -68,15 +68,23 @@ object Rss {
         return null
     }
 
-    /** Drop a leading broken fragment (e.g. "vEen before…") from excerpts. */
+    /** Re-clean cached summaries on display: broken drop-cap fragments
+     *  ("vEen"/"Een before") and awkward trailing ellipses. */
     fun cleanSummary(s: String): String {
         var out = s.trim()
+        out = out.replace(Regex("^(?:vEen|Een)(?=\\s)"), "Even")
         out = out.replace(Regex("^[a-z](?=[A-Z])"), "")
         if (out.firstOrNull()?.isLowerCase() == true) {
-            val sp = out.indexOf(' ')
-            if (sp in 1..12) out = out.substring(sp + 1)
-                .replaceFirstChar { it.uppercase() }
+            out = out.replaceFirstChar { it.uppercase() }
         }
+        return tidySummary(out)
+    }
+
+    /** Strip source-side truncation marks; UI ellipsis handles overflow. */
+    fun tidySummary(s: String): String {
+        var out = s.trim()
+        out = out.replace(Regex("(?:\\s*(?:…|\\.\\.\\.|\\[\\.\\.\\.\\]))+\\s*$"), "")
+        out = out.trimEnd(' ', ',', ';', ':', '-', '–', '—')
         return out
     }
 

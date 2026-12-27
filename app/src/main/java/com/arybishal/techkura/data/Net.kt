@@ -108,31 +108,24 @@ object ArticleExtract {
 
     /** Below this a body is a summary, not the full article. */
     const val FULL_MIN_CHARS = 1200
+    fun isFull(charCount: Int): Boolean = charCount >= FULL_MIN_CHARS
 
     fun extract(html: String): Result {
         val ogImage = Regex("<meta[^>]*property=\"og:image\"[^>]*content=\"([^\"]+)\"").find(html)?.groupValues?.get(1)
             ?: Regex("<meta[^>]*content=\"([^\"]+)\"[^>]*property=\"og:image\"").find(html)?.groupValues?.get(1)
-        val fromJsonLd = jsonLdBody(html)
-        var fromDom = domBlocks(html)
-        // Many modern sites (Verge/GSMArena-style) put article text in
-        // plain <div>s, and Next.js sites ship it inside JSON. If the
-        // paragraph route found little, harvest those too.
-        if (fromDom.sumOf { it.length } < FULL_MIN_CHARS) {
-            val divs = divTextBlocks(html)
-            if (divs.sumOf { it.length } > fromDom.sumOf { it.length }) fromDom = divs
-        }
-        if (fromDom.sumOf { it.length } < FULL_MIN_CHARS &&
-            fromJsonLd.sumOf { it.length } < FULL_MIN_CHARS) {
-            val json = jsonTextBlocks(html)
-            if (json.sumOf { it.length } > fromDom.sumOf { it.length }) fromDom = json
-        }
-        // Whichever route found more real text wins; DOM keeps images.
-        val paras = when {
-            fromJsonLd.sumOf { it.length } > fromDom.sumOf { it.length } * 1.2 &&
-                fromDom.none { it.startsWith("[img]") } -> fromJsonLd
-            fromDom.isNotEmpty() -> fromDom
-            else -> fromJsonLd
-        }
+        // Every route runs; longest coherent prose wins (v2.2.3:
+        // description-only is a defect, never accept short early).
+        // Each route isolated: a regex StackOverflow on one route
+        // (seen live on 9to5Google) must never kill the article.
+        val candidates = listOf(
+            runCatching { jsonLdBody(html) }.getOrDefault(emptyList()),
+            runCatching { domBlocks(html) }.getOrDefault(emptyList()),
+            runCatching { divTextBlocks(html) }.getOrDefault(emptyList()),
+            runCatching { nextDataBlocks(html) }.getOrDefault(emptyList()),
+        ).filter { it.isNotEmpty() }
+        val paras = candidates.maxByOrNull { c ->
+            c.sumOf { it.length } + c.count { it.startsWith("[img]") } * 40
+        } ?: emptyList()
         val img = ogImage?.let { Rss.decodeEntities(it) }?.takeIf { it.startsWith("http") }
             ?: paras.firstOrNull { it.startsWith("[img]") }?.removePrefix("[img]")
         return Result(paras.take(240), img)
@@ -192,7 +185,7 @@ object ArticleExtract {
         Regex("(?is)<main[^>]*>(.*)</main>").find(s)?.let { candidates += it.groupValues[1] }
         Regex("(?is)itemprop=\"articleBody\"[^>]*>(.*?)</(?:div|section)>")
             .find(s)?.let { candidates += it.groupValues[1] }
-        Regex("(?is)<div[^>]*(?:class|id)=\"[^\"]*(?:article-body|article__body|story-body|entry-content|post-content|article-content|content-body)[^\"]*\"[^>]*>(.*)</div>")
+        Regex("(?is)<div[^>]*(?:class|id)=\"[^\"]*(?:article-body|article__body|article__content|story-body|story-content|entry-content|post-content|post-body|article-content|content-body|caas-body|article-text|td-post-content|s-content|articleBody|main-content|page-content)[^\"]*\"[^>]*>(.*)</div>")
             .find(s)?.let { candidates += it.groupValues[1] }
         fun score(region: String) = Regex("(?is)<p[^>]*>(.*?)</p>").findAll(region)
             .sumOf { Rss.htmlToText(it.groupValues[1]).length }
@@ -205,20 +198,38 @@ object ArticleExtract {
     fun fetchFull(link: String): Result? {
         var best: Result? = null
         val urls = mutableListOf(link)
-        for (url in urls) {
+        var i = 0
+        while (i < urls.size) {
+            val url = urls[i++]
             val html = Net.get(url, 20000) ?: continue
-            val res = try { extract(html) } catch (_: Exception) { null } ?: continue
+            val res = try { extract(html) } catch (_: Throwable) { null } ?: continue
             if (best == null || res.charCount > best!!.charCount) best = res
-            if (res.charCount >= FULL_MIN_CHARS) return res
+            if (isFull(res.charCount)) return res
             if (url == link) {
                 Regex("<link[^>]*rel=\"amphtml\"[^>]*href=\"([^\"]+)\"")
-                    .find(html)?.groupValues?.get(1)?.let { urls += Rss.decodeEntities(it) }
+                    .find(html)?.groupValues?.get(1)?.let {
+                        urls += Rss.decodeEntities(it) }
                 val base = link.substringBefore("?").trimEnd('/')
                 urls += "$base/amp"
                 urls += "$base?output=1"
+                urls += "$base?amp=1"
+                urls += if ("?" in link) "$link&output=1" else "$link?output=1"
+                urls += "$base/amp/"
+                urls += "$base?outputType=amp"
             }
         }
         return best
+    }
+
+    /** __NEXT_DATA__ / __NUXT__ embedded JSON prose. */
+    private fun nextDataBlocks(html: String): List<String> {
+        val out = mutableListOf<String>()
+        for (id in listOf("__NEXT_DATA__", "__NUXT_DATA__", "__INITIAL_STATE__")) {
+            val m = Regex("(?is)<script[^>]*id=\"$id\"[^>]*>(.*?)</script>")
+                .find(html) ?: continue
+            out += jsonTextBlocks(m.groupValues[1])
+        }
+        return out.distinct()
     }
 
     /** Long text blocks inside plain divs (no <p> markup). */
@@ -236,7 +247,7 @@ object ArticleExtract {
     /** Long prose strings embedded in page JSON (__NEXT_DATA__ etc.). */
     private fun jsonTextBlocks(html: String): List<String> {
         val out = mutableListOf<String>()
-        val re = Regex("\"((?:[^\"\\\\]|\\\\.){120,})\"")
+        val re = Regex("\"((?:[^\"\\\\]|\\\\.){120,4000})\"")
         for (m in re.findAll(html)) {
             var t = m.groupValues[1]
                 .replace("\\n", "\n").replace("\\\"", "\"")

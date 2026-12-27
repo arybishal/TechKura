@@ -48,7 +48,7 @@ object OfflinePrefetch {
         val now = System.currentTimeMillis()
         // Feed-provided full text is free: cache without a download.
         items.forEach { item ->
-            if (item.body.length > 400 &&
+            if (ArticleExtract.isFull(item.body.length) &&
                 item.body.length > (bodies[item.id]?.body?.length ?: 0)) {
                 bodies[item.id] = NewsStore.CachedBody(
                     item.body.take(NewsStore.MAX_BODY_CHARS), now)

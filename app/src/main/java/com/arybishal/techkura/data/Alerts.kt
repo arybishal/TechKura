@@ -16,7 +16,7 @@ data class AlertItem(
 )
 
 object Alerts {
-    const val MAX_ALERTS = 50
+    const val MAX_ALERTS = 20
     const val MAX_AGE_MS = 14L * 24 * 3600 * 1000
 
     /** Newest-first, de-duplicated by key, capped, pruned after 30 days. */
@@ -36,7 +36,12 @@ object Alerts {
     fun prune(list: List<AlertItem>, nowMs: Long): List<AlertItem> =
         merge(list, emptyList(), nowMs)
 
-    fun unreadCount(list: List<AlertItem>): Int = list.count { !it.read }
+    fun unreadCount(list: List<AlertItem>, nowMs: Long = System.currentTimeMillis()): Int =
+        list.count { !it.read && it.createdAt >= nowMs - 24L * 3600 * 1000 }
+
+    /** v2.2.3 migration: pre-existing inbox marked read on update. */
+    fun migrateMarkAllRead(list: List<AlertItem>): List<AlertItem> =
+        list.map { if (it.read) it else it.copy(read = true) }
 
     fun encode(list: List<AlertItem>): String {
         val arr = JSONArray()
