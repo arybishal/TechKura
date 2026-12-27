@@ -191,3 +191,15 @@
   Today in AI rolling 24h count, Apps action row one line compact,
   summary fragment cleanup (inline tags join, leading fragment drop).
   See RELEASE_NOTES_v2.2.2.md.
+
+## v2.2.3 (2026-12-27)
+- 15 screenshot errors: FileSpace v0.3.0 glass exact copy (no solid white backing,
+  content scrolls under, lens 24/36 + specular rim, kit v2 tokens),
+  badge migration/cap20/24h unread, summary re-clean on display,
+  cross-tab dedupe, offline tech+AI breakdown, stale refresh/updating,
+  thumbnail fill-crop, hero watermark crop, chip fade hint, compact
+  masthead, Trending apps shortcut label, clean dock pill, More front
+  shortcuts, front save/share icons (Read button removed from cards).
+- Full-article extraction strengthened (all routes longest-wins,
+  AMP/output variants, __NEXT_DATA__), Offline ready = full body only,
+  reader Retry + Open original on summary-only. See RELEASE_NOTES_v2.2.3.md.

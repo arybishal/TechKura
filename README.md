@@ -3,14 +3,14 @@
 Tech news and blogs, AI updates and live phone launches. No pricing, no Phones/Compare tabs (removed in v2.0.0).
 Package `com.arybishal.techkura`. Download the latest APK from
 [GitHub Releases](https://github.com/arybishal/TechKura/releases).
-Design: light/white editorial + iPhone Liquid Glass (v2.2.2, LiquidGlassKit):
+Design: light/white editorial + iPhone Liquid Glass (v2.2.3, LiquidGlassKit v2):
 floating glass dock + masthead (real backdrop blur/lens, crash-safe topology,
 max two real-blur surfaces), glass cards/chips/search/Listen/dialogs/update
 sheet in translucent tint, blue accent, red logo only. Settings glass
 on/off + intensity; Android <12 translucent fallback.
 Logo lock: Red 3 (red, white K in smartphone outline + spark).
 
-## Features (v2.2.2)
+## Features (v2.2.3)
 - News & blogs only — pricing removed completely in v2.0.0 (no store
   prices, price watch, deals, calculators or country picker).
 - Automated phone launches: Upcoming + Recently Launched are built
@@ -36,8 +36,10 @@ Logo lock: Red 3 (red, white K in smartphone outline + spark).
   (OpenAI, DeepMind, Hugging Face, Wired AI, MarkTechPost, Unite.AI,
   Synced, NVIDIA and more; verified live 2026-12-25).
 - Fully offline reading: 300 tech + 300 AI articles, full text + images.
-- Full articles in-app (JSON-LD/readability/div-text/page-JSON
-  extraction + AMP fallback), copyable text, Read article on every card.
+- Full articles in-app (JSON-LD/readability/div-text/page-JSON/
+  __NEXT_DATA__ extraction + AMP/output variants, retry when short),
+  copyable text, front save/share icons on every news card;
+  Offline ready only when full body cached.
 - Listen to news: Google Indian English, Kokoro offline, Piper offline
   voices to sample and pick; play/pause/stop, speed, paragraph highlight.
 - Latest-news notifications every 2h/3h/off, quiet hours, inbox.
