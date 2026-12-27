@@ -575,11 +575,18 @@ fun Onboarding(state: AppState) {
         Triple("Live Phone Launches", "Upcoming and just-launched phones found automatically from live tech news — never an outdated list.", Icons.Phone),
         Triple("Trending Apps", "New, trending and open-source Android apps found live from GitHub, Product Hunt, F-Droid and app blogs.", Icons.Apps),
     )
+    fun finish() {
+        state.updateInterests(picked)
+        state.prefs.onboarded = true
+        state.onboarded = true
+    }
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
-        .padding(24.dp)) {
+        .padding(horizontal = 24.dp)) {
+      Column(Modifier.weight(1f).verticalScroll(rememberScrollState())
+        .padding(top = 24.dp, bottom = 16.dp)) {
         Image(painterResource(R.drawable.logo_full), contentDescription = "TechKura logo",
-            modifier = Modifier.size(150.dp).clip(RoundedCornerShape(20.dp)))
-        Spacer(Modifier.height(28.dp))
+            modifier = Modifier.size(120.dp).clip(RoundedCornerShape(20.dp)))
+        Spacer(Modifier.height(20.dp))
         if (page < slides.size) {
             val (title, body, icon) = slides[page]
             GlassCard(shape = RoundedCornerShape(24.dp)) {
@@ -614,31 +621,28 @@ fun Onboarding(state: AppState) {
                 }
             }
         }
-        Spacer(Modifier.weight(1f))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+      }
+        Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.Center) {
             repeat(slides.size + 1) { i ->
                 Box(Modifier.padding(horizontal = 3.dp).size(width = if (i == page) 22.dp else 8.dp, height = 8.dp)
                     .clip(RoundedCornerShape(4.dp)).background(if (i == page) TK.Accent else TK.Hairline))
             }
         }
-        Spacer(Modifier.height(20.dp))
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            if (page < slides.size) {
-                TextButton(onClick = { page = 3 }) { Text("Skip", color = TK.Muted) }
-            }
-            Spacer(Modifier.weight(1f))
+        Spacer(Modifier.height(16.dp))
+        Row(Modifier.fillMaxWidth().padding(bottom = 20.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             GlassButton(
-                text = if (page < slides.size) "Next" else "Get Started",
+                text = "Skip",
+                primary = false,
+                modifier = Modifier.heightIn(min = 54.dp).widthIn(min = 104.dp),
+                onClick = { finish() },
+            )
+            GlassButton(
+                text = if (page < slides.size) "Next" else "Get started",
                 primary = true,
-                modifier = Modifier.heightIn(min = 52.dp).widthIn(min = 150.dp),
-                onClick = {
-                    if (page < slides.size) page++
-                    else {
-                        state.updateInterests(picked)
-                        state.prefs.onboarded = true
-                        state.onboarded = true
-                    }
-                },
+                modifier = Modifier.weight(1f).heightIn(min = 54.dp),
+                onClick = { if (page < slides.size) page++ else finish() },
             )
         }
     }
