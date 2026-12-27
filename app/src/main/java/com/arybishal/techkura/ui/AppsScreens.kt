@@ -35,17 +35,10 @@ fun AppsScreen(state: AppState, onRefresh: () -> Unit) {
     val entries = remember(state.apps, section) {
         AppsFeed.inSection(state.apps, section)
     }
-    Column(Modifier.fillMaxSize()) {
-        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(chips) { chip ->
-                GlassChip(chip, chip == section) {
-                    section = chip; state.appsSection = chip
-                }
-            }
-        }
+    Column(Modifier.fillMaxSize().padding(top = 130.dp)) {
+        ChipScrollRow(chips, section) { chip -> section = chip; state.appsSection = chip }
         if (state.loadingApps) LinearProgressIndicator(Modifier.fillMaxWidth(), color = TK.Accent)
-        LazyColumn(Modifier.fillMaxSize(), state = state.appsList) {
+        LazyColumn(Modifier.fillMaxSize(), state = state.appsList, contentPadding = PaddingValues(bottom = 96.dp)) {
             item {
                 GlassCard(Modifier.fillMaxWidth()
                     .padding(horizontal = 14.dp, vertical = 6.dp)) {
@@ -130,7 +123,7 @@ fun AppCard(state: AppState, entry: AppsFeed.AppEntry) {
             if (entry.summary.isNotBlank() &&
                 !entry.title.contains(entry.summary.take(40))) {
                 Spacer(Modifier.height(4.dp))
-                EllipsisText(entry.summary, MaterialTheme.typography.bodySmall, 3, TK.Muted)
+                EllipsisText(displaySummary(entry.summary), MaterialTheme.typography.bodySmall, 3, TK.Muted)
             }
             Spacer(Modifier.height(6.dp))
             Text(timeAgo(entry.publishedAt) +

@@ -186,7 +186,7 @@ fun VoicesScreen(state: AppState) {
         }
     }
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 130.dp, bottom = 96.dp)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)
             .glassTintBar(),
             verticalAlignment = Alignment.CenterVertically) {

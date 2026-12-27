@@ -91,7 +91,7 @@ class AppState(val prefs: Prefs) {
     var newsCategory by mutableStateOf("All")
     var aiCategory by mutableStateOf("All")
     var appsSection by mutableStateOf("All")
-    var news by mutableStateOf<List<NewsItem>>(prefs.cachedNews())
+    var news by mutableStateOf<List<NewsItem>>(emptyList())
     var loadingNews by mutableStateOf(System.currentTimeMillis() - prefs.lastNewsRefresh > 30L * 60 * 1000)
     var newsError by mutableStateOf<String?>(null)
     var savedIds by mutableStateOf(prefs.savedArticles())
@@ -101,21 +101,24 @@ class AppState(val prefs: Prefs) {
     var toast by mutableStateOf<String?>(null)
     var glassEnabled by mutableStateOf(prefs.glassEnabled)
     var glassIntensity by mutableStateOf(prefs.glassIntensity)
-    var offlineBodyIds by mutableStateOf<Set<String>>(prefs.cachedBodies().filterValues { ArticleExtract.isFull(it.body.length) }.keys)
-    var offlineBytes by mutableStateOf(prefs.offlineCacheBytes())
-    var offlineImageCount by mutableStateOf(prefs.cachedImageCount())
+    var offlineBodyIds by mutableStateOf<Set<String>>(emptySet())
+    var offlineBytes by mutableLongStateOf(0L)
+    var offlineImageCount by mutableIntStateOf(0)
     var prefetchingBodies by mutableStateOf(false)
-    var alerts by mutableStateOf(prefs.alerts())
-    var launchGroups by mutableStateOf(prefs.cachedLaunchGroups())
-    var apps by mutableStateOf(prefs.cachedApps())
+    var alerts by mutableStateOf<List<AlertItem>>(emptyList())
+    var launchGroups by mutableStateOf<List<LaunchFeed.LaunchGroup>>(emptyList())
+    var apps by mutableStateOf<List<AppsFeed.AppEntry>>(emptyList())
     var loadingApps by mutableStateOf(false)
     val unreadAlerts: Int get() = Alerts.unreadCount(alerts)
 
     fun refreshAlerts() { alerts = prefs.alerts() }
-    fun refreshOfflineStats() {
-        offlineBodyIds = prefs.cachedBodies().filterValues { ArticleExtract.isFull(it.body.length) }.keys
-        offlineBytes = prefs.offlineCacheBytes()
-        offlineImageCount = prefs.cachedImageCount()
+    /** File IO + JSON parse of every cached body: IO thread only. */
+    suspend fun refreshOfflineStats() {
+        val (ids, bytes, imgs) = withContext(Dispatchers.IO) {
+            Triple(prefs.cachedBodies().filterValues { ArticleExtract.isFull(it.body.length) }.keys,
+                prefs.offlineCacheBytes(), prefs.cachedImageCount())
+        }
+        offlineBodyIds = ids; offlineBytes = bytes; offlineImageCount = imgs
     }
 
     fun updateInterests(v: Set<String>) { interests = v; prefs.interests = v }
@@ -123,6 +126,19 @@ class AppState(val prefs: Prefs) {
 }
 
 suspend fun fetchNews(state: AppState, context: android.content.Context? = null) = kotlinx.coroutines.coroutineScope {
+    if (state.loadingNews && state.news.isNotEmpty()) return@coroutineScope
+    // Cached content first (IO), so first frame/tab clicks never wait
+    // on network or on parsing the cache on the main thread.
+    if (state.news.isEmpty()) {
+        val cached = withContext(Dispatchers.IO) {
+            Triple(state.prefs.cachedNews(), state.prefs.cachedLaunchGroups(), state.prefs.cachedApps())
+        }
+        if (cached.first.isNotEmpty()) state.news = cached.first
+        if (cached.second.isNotEmpty()) state.launchGroups = cached.second
+        if (cached.third.isNotEmpty()) state.apps = cached.third
+        launch { state.refreshOfflineStats() }
+        launch { withContext(Dispatchers.IO) { state.prefs.alerts() }.let { state.alerts = it } }
+    }
     state.loadingNews = true; state.newsError = null
     val before = state.news
     val merged = withContext(Dispatchers.IO) {
@@ -142,7 +158,9 @@ suspend fun fetchNews(state: AppState, context: android.content.Context? = null)
     }
     state.loadingNews = false
     generateNewsAlerts(state)
-    prefetchArticleBodies(state)
+    // Prefetch AFTER UI settles; capped inside so it can never
+    // saturate CPU/network while the user is navigating.
+    launch { kotlinx.coroutines.delay(4000); prefetchArticleBodies(state) }
     // Periodic latest-news notifications, if due (background alarm is
     // the main path; this covers phones that deferred the alarm).
     if (context != null) {
@@ -150,7 +168,7 @@ suspend fun fetchNews(state: AppState, context: android.content.Context? = null)
             try { runNewsCheck(context) } catch (_: Exception) { emptyList() }
         }
         if (added.isNotEmpty()) {
-            state.news = state.prefs.cachedNews().ifEmpty { state.news }
+            state.news = withContext(Dispatchers.IO) { state.prefs.cachedNews() }.ifEmpty { state.news }
             state.refreshAlerts()
             state.refreshOfflineStats()
         }
@@ -270,6 +288,18 @@ fun TechKuraApp(open: String = "", articleId: String = "") {
         }
     }
     val scope = rememberCoroutineScope()
+    // Frame watchdog (ANR fix): if glass blur/lens makes frames
+    // consistently slow on this phone, degrade to tint glass.
+    LaunchedEffect(state.glassEnabled) {
+        if (!state.glassEnabled) return@LaunchedEffect
+        var slow = 0; var last = 0L; var frames = 0
+        while (!GlassPerf.degraded && frames < 600) {
+            val now = androidx.compose.runtime.withFrameNanos { it }
+            if (last != 0L && now - last > 50_000_000L) slow++ // >50ms frame
+            last = now; frames++
+            if (frames > 120 && slow > 40) GlassPerf.degraded = true
+        }
+    }
 
     LaunchedEffect(state.onboarded) {
         if (state.onboarded) {
@@ -402,11 +432,11 @@ fun Masthead(state: AppState, backdrop: GlassBackdrop, onRefresh: () -> Unit) {
                 java.text.SimpleDateFormat("EEE, d MMM", java.util.Locale.ENGLISH)
                     .format(java.util.Date())
             }
-            val offlineAi = state.news.count {
-                it.id in state.offlineBodyIds && AiClassify.isAi(it) }
+            val offlineAi = remember(state.news, state.offlineBodyIds) {
+                state.news.count { it.id in state.offlineBodyIds && AiClassify.isAi(it) } }
             val offlineTech = (state.offlineBodyIds.size - offlineAi).coerceAtLeast(0)
             Text(
-                "$dateLabel \u00b7 $offlineTech tech + $offlineAi AI offline" +
+                "$dateLabel \u00b7 ${offlineTech + offlineAi} offline" +
                     when {
                         state.loadingNews -> " \u00b7 updating\u2026"
                         state.prefs.lastNewsRefresh > 0 ->
@@ -434,7 +464,7 @@ fun SearchScreen(state: AppState) {
             it.sourceName.contains(q, true) ||
             it.sections.any { sec -> sec.contains(q, true) }
     }.take(30)
-    Column(Modifier.fillMaxSize().padding(top = 104.dp)) {
+    Column(Modifier.fillMaxSize().padding(top = 130.dp)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically) {
             BarIconButton(Icons.Back, "Back") { state.popOverlay() }
@@ -663,12 +693,12 @@ fun NewsRow(state: AppState, item: NewsItem, showThumb: Boolean = true) {
             EllipsisText(item.title, MaterialTheme.typography.titleMedium, 3)
             if (item.summary.isNotBlank()) {
                 Spacer(Modifier.height(4.dp))
-                EllipsisText(displaySummary(item.summary), MaterialTheme.typography.bodySmall, 2, TK.Muted)
+                EllipsisText(remember(item.id) { displaySummary(item.summary) }, MaterialTheme.typography.bodySmall, 2, TK.Muted)
             }
             Spacer(Modifier.height(6.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(timeAgo(item.publishedAt), style = MaterialTheme.typography.bodySmall, color = TK.Muted)
-                if (AiClassify.isAi(item) && AiClassify.isLaunch(item)) {
+                if (remember(item.id) { AiClassify.isLaunch(item) }) {
                     Spacer(Modifier.width(8.dp))
                     Box(Modifier.clip(RoundedCornerShape(4.dp)).background(TK.Accent)
                         .padding(horizontal = 6.dp, vertical = 2.dp)) {
@@ -716,7 +746,7 @@ fun NewsRow(state: AppState, item: NewsItem, showThumb: Boolean = true) {
         }
         if (showThumb && item.imageUrl != null) {
             Spacer(Modifier.width(12.dp))
-            NetImage(item.imageUrl, Modifier.size(84.dp).clip(RoundedCornerShape(16.dp)))
+            NetImage(item.imageUrl, Modifier.size(84.dp).clip(RoundedCornerShape(16.dp)), showPlaceholder = false)
         }
     }
     }
@@ -725,7 +755,16 @@ fun NewsRow(state: AppState, item: NewsItem, showThumb: Boolean = true) {
 @Composable
 fun HomeScreen(state: AppState, onRefresh: () -> Unit) {
     val news = state.news
-    LazyColumn(Modifier.fillMaxSize(), state = state.homeList, contentPadding = PaddingValues(top = 112.dp, bottom = 96.dp)) {
+    // Computed ONCE per news list, never per item/recomposition
+    // (digest-in-filter was O(n^2) classification on the main thread).
+    val hero = remember(news) {
+        news.firstOrNull { !it.imageUrl.isNullOrBlank() && !AiClassify.isAi(it) }
+            ?: news.firstOrNull { !it.imageUrl.isNullOrBlank() } ?: news.firstOrNull() }
+    val digest = remember(news) { AiClassify.todayDigest(news) }
+    val topAi = remember(digest, hero) { digest.topStories.firstOrNull { it.id != hero?.id } }
+    val latest = remember(news, hero, topAi) {
+        news.filter { it.id != hero?.id && it.id != topAi?.id }.take(12) }
+    LazyColumn(Modifier.fillMaxSize(), state = state.homeList, contentPadding = PaddingValues(top = 130.dp, bottom = 96.dp)) {
         item {
             if (state.loadingNews && news.isEmpty()) {
                 Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) {
@@ -745,7 +784,7 @@ fun HomeScreen(state: AppState, onRefresh: () -> Unit) {
                     }
                 }
             }
-            (news.firstOrNull { !it.imageUrl.isNullOrBlank() } ?: news.firstOrNull())?.let { hero ->
+            hero?.let { hero ->
                 GlassCard(
                     modifier = Modifier.fillMaxWidth()
                         .padding(horizontal = 14.dp, vertical = 6.dp),
@@ -770,7 +809,7 @@ fun HomeScreen(state: AppState, onRefresh: () -> Unit) {
                                 .background(TK.Accent.copy(alpha = 0.88f))
                                 .clickable { state.push(Overlay.Article(hero)) }
                                 .padding(horizontal = 14.dp, vertical = 7.dp)) {
-                                Text("Read article \u203a", color = Color.White,
+                                Text("Read \u203a", color = Color.White,
                                     style = MaterialTheme.typography.labelMedium)
                             }
                         }
@@ -780,9 +819,6 @@ fun HomeScreen(state: AppState, onRefresh: () -> Unit) {
             }
         }
         item {
-            val digest = AiClassify.todayDigest(news)
-            val heroId = (news.firstOrNull { !it.imageUrl.isNullOrBlank() } ?: news.firstOrNull())?.id
-            val topAi = digest.topStories.firstOrNull { it.id != heroId }
             if (topAi != null) {
                 GlassCard(
                     modifier = Modifier.fillMaxWidth()
@@ -800,7 +836,7 @@ fun HomeScreen(state: AppState, onRefresh: () -> Unit) {
                         .background(TK.Accent.copy(alpha = 0.88f))
                         .clickable { state.push(Overlay.Article(topAi)) }
                         .padding(horizontal = 14.dp, vertical = 7.dp)) {
-                        Text("Read article \u203a", color = Color.White,
+                        Text("Read \u203a", color = Color.White,
                             style = MaterialTheme.typography.labelMedium)
                     }
                     Spacer(Modifier.height(8.dp))
@@ -814,12 +850,7 @@ fun HomeScreen(state: AppState, onRefresh: () -> Unit) {
         item { RecentlyLaunchedSection(state) }
         item { TrendingAppsSection(state) }
         item { SectionHeader("Latest News", "See all") { state.goTab(Tab.News) } }
-        items(news.filter { item ->
-            val heroId2 = (news.firstOrNull { n -> !n.imageUrl.isNullOrBlank() } ?: news.firstOrNull())?.id
-            val topAiId = AiClassify.todayDigest(news).topStories
-                .firstOrNull { it.id != heroId2 }?.id
-            item.id != heroId2 && item.id != topAiId
-        }.take(12), key = { it.id }) { item -> NewsRow(state, item) }
+        items(latest, key = { it.id }) { item -> NewsRow(state, item) }
         item {
             Text("Live data · last updated ${timeAgo(state.prefs.lastNewsRefresh).ifBlank { "—" }}",
                 style = MaterialTheme.typography.bodySmall, color = TK.Muted,
@@ -832,12 +863,12 @@ fun HomeScreen(state: AppState, onRefresh: () -> Unit) {
 fun NewsScreen(state: AppState, onRefresh: () -> Unit) {
     var category by remember { mutableStateOf(state.newsCategory) }
     val cats = listOf("All", "AI", "Phones", "Android", "Reviews", "Gadgets", "Tech")
-    val filtered = when (category) {
+    val filtered = remember(state.news, category) { when (category) {
         "All" -> state.news.filter { !AiClassify.isAi(it) }
         "AI" -> state.news.filter { AiClassify.isAi(it) }
         else -> state.news.filter { it.category == category }
-    }
-    Column(Modifier.fillMaxSize().padding(top = 104.dp)) {
+    } }
+    Column(Modifier.fillMaxSize().padding(top = 130.dp)) {
         ChipScrollRow(cats, category) { cat -> category = cat; state.newsCategory = cat }
         if (state.loadingNews) LinearProgressIndicator(Modifier.fillMaxWidth(), color = TK.Accent)
         if (filtered.isEmpty() && !state.loadingNews) {
@@ -906,7 +937,7 @@ fun ArticleScreen(state: AppState, item: NewsItem) {
             loading = false
         }
     }
-    Column(Modifier.fillMaxSize().padding(top = 104.dp, bottom = 84.dp)) {
+    Column(Modifier.fillMaxSize().padding(top = 130.dp, bottom = 84.dp)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)
             .glassTintBar(),
             verticalAlignment = Alignment.CenterVertically) {
@@ -1050,7 +1081,7 @@ fun AiScreen(state: AppState, onRefresh: () -> Unit) {
     val digest = remember(state.news) { AiClassify.todayDigest(state.news) }
     val filtered = if (category == "All") aiNews
         else aiNews.filter { AiClassify.category(it) == category }
-    Column(Modifier.fillMaxSize().padding(top = 104.dp)) {
+    Column(Modifier.fillMaxSize().padding(top = 130.dp)) {
         ChipScrollRow(AiClassify.categories, category) { cat -> category = cat; state.aiCategory = cat }
         if (state.loadingNews) LinearProgressIndicator(Modifier.fillMaxWidth(), color = TK.Accent)
         LazyColumn(Modifier.fillMaxSize(), state = state.aiList, contentPadding = PaddingValues(bottom = 96.dp)) {
@@ -1143,7 +1174,7 @@ fun MoreScreen(state: AppState) {
         menuRow("Settings", "Topics, updates, offline data, recent features",
             Icons.Settings) { state.push(Overlay.Settings) },
     )
-    LazyColumn(Modifier.fillMaxSize(), state = state.moreList, contentPadding = PaddingValues(top = 112.dp, bottom = 96.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), state = state.moreList, contentPadding = PaddingValues(top = 130.dp, bottom = 96.dp)) {
         item { SectionHeader("More") }
         item {
             val scope = rememberCoroutineScope()
@@ -1164,7 +1195,7 @@ fun MoreScreen(state: AppState) {
                     }
                 }
                 shortcut("Search", Icons.Search) { state.push(Overlay.Search) }
-                shortcut("Saved", Icons.Bookmark) { state.push(Overlay.Saved) }
+                shortcut("Voices", Icons.Speaker) { state.push(Overlay.Voices) }
                 shortcut(if (checking) "Checking" else "Update", Icons.Refresh) {
                     if (!checking) { checking = true; scope.launch {
                         val info = Updater.check(); checking = false
@@ -1223,7 +1254,7 @@ fun SettingsScreen(state: AppState) {
     val scope = rememberCoroutineScope()
     var checking by remember { mutableStateOf(false) }
     var checkMsg by remember { mutableStateOf<String?>(null) }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 104.dp, bottom = 96.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 130.dp, bottom = 96.dp)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)
             .glassTintBar(),
             verticalAlignment = Alignment.CenterVertically) {
@@ -1429,10 +1460,12 @@ fun SettingsScreen(state: AppState) {
                         style = MaterialTheme.typography.bodySmall, color = TK.Muted)
                 }
                 OutlinedButton(onClick = {
-                    state.prefs.clearOfflineData()
-                    state.news = emptyList()
-                    state.refreshOfflineStats()
-                    state.toast = "Offline data cleared"
+                    scope.launch {
+                        withContext(Dispatchers.IO) { state.prefs.clearOfflineData() }
+                        state.news = emptyList()
+                        state.refreshOfflineStats()
+                        state.toast = "Offline data cleared"
+                    }
                 }, shape = RoundedCornerShape(8.dp)) {
                     Text("Clear", color = TK.Accent)
                 }

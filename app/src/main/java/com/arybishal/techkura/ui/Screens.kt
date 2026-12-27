@@ -18,7 +18,7 @@ import androidx.compose.ui.unit.dp
 fun SavedScreen(state: AppState) {
     val savedNews = state.news.filter { it.id in state.savedIds }
     val savedApps = state.apps.filter { it.id in state.savedIds }
-    LazyColumn(Modifier.fillMaxSize(), state = state.savedList) {
+    LazyColumn(Modifier.fillMaxSize(), state = state.savedList, contentPadding = PaddingValues(top = 130.dp, bottom = 96.dp)) {
         item { ScreenTopBar(state, "Saved") }
         item {
             Column(Modifier.padding(horizontal = 16.dp)) {

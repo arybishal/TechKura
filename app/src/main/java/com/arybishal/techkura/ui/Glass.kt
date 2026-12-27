@@ -89,7 +89,7 @@ object GlassTokens {
     const val HighlightAlpha = 0.35f
     const val BorderAlphaLight = 0.55f
     const val BorderAlphaDark = 0.22f
-    val BlurRadius = 10.dp
+    val BlurRadius = 6.dp // v2.2.5 ANR: cheaper blur, same transparent look
     val LensHeight = 24.dp // kit v2 R1
     val LensAmount = 36.dp
     val ButtonBlurRadius = 4.dp
@@ -111,6 +111,11 @@ object GlassTokens {
 data class GlassConfig(val enabled: Boolean = true, val intensity: Float = 1f)
 
 val LocalGlassConfig = staticCompositionLocalOf { GlassConfig() }
+
+/** Frame watchdog: if real blur/lens makes frames slow on this
+ *  phone, glass auto-degrades to translucent tint (still glassy,
+ *  no recording/blur cost) instead of hanging. Set by TechKuraApp. */
+object GlassPerf { var degraded by mutableStateOf(false) }
 
 fun clampGlassIntensity(v: Float): Float =
     if (v.isNaN()) 1f else v.coerceIn(GlassTokens.MinIntensity, GlassTokens.MaxIntensity)
@@ -169,7 +174,7 @@ fun rememberGlassBackdrop(): GlassBackdrop {
 /** Wrap ONLY the scrollable content layer. Glass siblings go ABOVE
  *  this in the same parent — never inside it. */
 fun Modifier.recordGlassContent(backdrop: GlassBackdrop): Modifier =
-    this.onGloballyPositioned {
+    if (GlassPerf.degraded) this else this.onGloballyPositioned {
         backdrop.contentPos = it.positionInRoot()
         backdrop.hasContentPos = true
     }.drawWithContent {
@@ -232,7 +237,7 @@ fun Modifier.glassSurface(
             runCatching { RuntimeShader(LENS_SHADER) }.getOrNull()
         } else null
     }
-    val realBlur = shouldUseRealBlur(
+    val realBlur = !GlassPerf.degraded && shouldUseRealBlur(
         Build.VERSION.SDK_INT, config.enabled, backdrop != null) &&
         backdrop!!.hasContentPos && hasSurfacePos
     val intensity = clampGlassIntensity(config.intensity)
@@ -486,7 +491,7 @@ fun GlassSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit,
         Box(Modifier.size(width = 51.dp, height = 31.dp)
             .clip(RoundedCornerShape(999.dp))
             .background(
-                if (checked) Color(0xFF30C453).copy(
+                if (checked) GlassTokens.Accent.copy(
                     alpha = if (config.enabled) 0.62f else 1f) // kit v2 R13
                 else MaterialTheme.colorScheme.onSurfaceVariant.copy(
                     alpha = if (config.enabled) 0.34f else 0.45f),

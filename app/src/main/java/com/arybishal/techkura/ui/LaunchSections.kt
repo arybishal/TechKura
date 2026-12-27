@@ -131,7 +131,7 @@ private fun LaunchGroupCard(
                 .clickable { state.push(Overlay.Article(latest)) }
                 .padding(horizontal = 14.dp, vertical = 7.dp),
         ) {
-            Text("Read article ›", color = Color.White,
+            Text("Read ›", color = Color.White,
                 style = MaterialTheme.typography.labelMedium)
         }
         group.stories.drop(1).take(2).forEach { story: NewsItem ->

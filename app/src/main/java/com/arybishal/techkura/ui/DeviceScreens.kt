@@ -57,7 +57,7 @@ fun NotificationsScreen(state: AppState) {
             state.prefs.saveAlerts(state.alerts)
         }
     }
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().padding(top = 130.dp, bottom = 84.dp)) {
         ScreenTopBar(state, "Notifications") {
             TextButton(onClick = {
                 state.alerts = state.alerts.map { it.copy(read = true) }

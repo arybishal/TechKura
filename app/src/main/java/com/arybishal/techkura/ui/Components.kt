@@ -33,7 +33,7 @@ private fun decodeSampled(bytes: ByteArray): androidx.compose.ui.graphics.ImageB
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
     var sample = 1
-    while (bounds.outWidth / sample > 1280 || bounds.outHeight / sample > 1280) sample *= 2
+    while (bounds.outWidth / sample > 720 || bounds.outHeight / sample > 720) sample *= 2
     val opts = BitmapFactory.Options().apply { inSampleSize = sample }
     return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)?.asImageBitmap()
 }
@@ -62,7 +62,7 @@ fun NetImage(url: String?, modifier: Modifier = Modifier, contentScale: ContentS
             } catch (_: Exception) { null }
         }
         if (loaded != null) {
-            if (bitmapCache.size > 120) bitmapCache.clear()
+            if (bitmapCache.size > 48) bitmapCache.clear()
             bitmapCache[url] = loaded; bmp = loaded
         }
     }
