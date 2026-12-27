@@ -16,8 +16,8 @@ data class AlertItem(
 )
 
 object Alerts {
-    const val MAX_ALERTS = 100
-    const val MAX_AGE_MS = 30L * 24 * 3600 * 1000
+    const val MAX_ALERTS = 50
+    const val MAX_AGE_MS = 14L * 24 * 3600 * 1000
 
     /** Newest-first, de-duplicated by key, capped, pruned after 30 days. */
     fun merge(existing: List<AlertItem>, incoming: List<AlertItem>, nowMs: Long): List<AlertItem> {
@@ -25,8 +25,11 @@ object Alerts {
         val fresh = incoming.filter { it.key !in seen }
         return (fresh + existing)
             .filter { it.createdAt >= nowMs - MAX_AGE_MS }
+            .filter { !(it.read && it.createdAt < nowMs - 3L * 24 * 3600 * 1000) }
             .sortedByDescending { it.createdAt }
             .distinctBy { it.key }
+            .distinctBy { (it.title + "|" + it.body).lowercase()
+                .replace(Regex("[^a-z0-9]"), "") }
             .take(MAX_ALERTS)
     }
 

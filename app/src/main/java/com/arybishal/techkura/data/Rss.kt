@@ -19,7 +19,7 @@ object Rss {
                 ?: continue
             val descRaw = tag(block, "description") ?: tag(block, "summary") ?: ""
             val contentRaw = tag(block, "content:encoded") ?: tag(block, "content") ?: ""
-            val summary = htmlToText(descRaw).take(600)
+            val summary = cleanSummary(htmlToText(descRaw)).take(600)
             val body = htmlToText(contentRaw)
             val cats = Regex("<category[^>]*>(.*?)</category>", RegexOption.DOT_MATCHES_ALL)
                 .findAll(block).map { cleanText(it.groupValues[1]) ?: "" }.filter { it.isNotBlank() }.toList() +
@@ -68,6 +68,18 @@ object Rss {
         return null
     }
 
+    /** Drop a leading broken fragment (e.g. "vEen before…") from excerpts. */
+    fun cleanSummary(s: String): String {
+        var out = s.trim()
+        out = out.replace(Regex("^[a-z](?=[A-Z])"), "")
+        if (out.firstOrNull()?.isLowerCase() == true) {
+            val sp = out.indexOf(' ')
+            if (sp in 1..12) out = out.substring(sp + 1)
+                .replaceFirstChar { it.uppercase() }
+        }
+        return out
+    }
+
     fun cleanText(raw: String?): String? {
         if (raw == null) return null
         var s = raw.trim()
@@ -80,6 +92,9 @@ object Rss {
         var s = html.replace(Regex("^<!\\[CDATA\\["), "").replace(Regex("\\]\\]>$"), "")
         s = s.replace(Regex("(?is)<(script|style|noscript)[^>]*>.*?</\\1>"), " ")
         s = s.replace(Regex("(?i)</p>|<br\\s*/?>|</div>|</li>|</h[1-6]>"), "\n\n")
+        // Inline tags (drop-cap spans, b/i/a) join without a space so
+        // "<span>E</span>ven" stays "Even", never a broken fragment.
+        s = s.replace(Regex("(?i)</?(span|b|strong|i|em|a|small|sup|sub)[^>]*>"), "")
         s = s.replace(Regex("<[^>]+>"), " ")
         s = decodeEntities(s)
         s = s.replace(Regex("[ \\t\\u00A0]+"), " ").replace(Regex("\\n{3,}"), "\n\n")

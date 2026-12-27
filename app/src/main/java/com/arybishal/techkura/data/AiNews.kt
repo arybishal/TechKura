@@ -93,15 +93,11 @@ object AiClassify {
 
     /** "Today in AI" from fetched items only: counts + actual top headlines. */
     fun todayDigest(items: List<NewsItem>, nowMs: Long = System.currentTimeMillis()): TodayDigest {
-        val cal = Calendar.getInstance().apply { timeInMillis = nowMs }
-        cal.set(Calendar.HOUR_OF_DAY, 0); cal.set(Calendar.MINUTE, 0)
-        cal.set(Calendar.SECOND, 0); cal.set(Calendar.MILLISECOND, 0)
-        val dayStart = cal.timeInMillis
         val ai = items.filter { isAi(it) }.sortedByDescending { it.publishedAt }
-        val today = ai.filter { it.publishedAt >= dayStart }
-        // If nothing landed today yet, digest falls back to the latest 24h so
-        // the section is never empty; totalToday still reports the true count.
-        val pool = if (today.isNotEmpty()) today else ai.filter { it.publishedAt >= nowMs - 24L * 3600 * 1000 }
+        // Rolling last-24h window: a calendar-day count at 7am showed
+        // "3 stories today" while hundreds were cached from yesterday.
+        val today = ai.filter { it.publishedAt >= nowMs - 24L * 3600 * 1000 }
+        val pool = today
         return TodayDigest(
             totalToday = today.size,
             launchesToday = pool.filter { isLaunch(it) }.take(5),
