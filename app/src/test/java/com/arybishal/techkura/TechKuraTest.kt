@@ -78,7 +78,14 @@ class TechKuraTest {
         assertEquals(Alerts.MAX_ALERTS, Alerts.merge(emptyList(), many, now).size)
         val decoded = Alerts.decode(Alerts.encode(merged))
         assertEquals(merged.size, decoded.size)
-        assertEquals(merged.size, Alerts.unreadCount(decoded))
+        assertEquals(merged.size, Alerts.unreadCount(decoded, now))
+        assertEquals(0, Alerts.unreadCount(decoded, now + 25L * 3600 * 1000))
+        assertEquals(0, Alerts.unreadCount(Alerts.migrateMarkAllRead(decoded), now))
+        assertEquals(20, Alerts.MAX_ALERTS)
+        assertEquals("Even before the hack", Rss.cleanSummary("Een before the hack"))
+        assertEquals("Even before the hack", Rss.cleanSummary("vEen before the hack"))
+        assertEquals("Choices for the upcoming Galaxy S27",
+            Rss.cleanSummary("choices for the upcoming Galaxy S27 \u2026"))
     }
 
     /** Regression v1.1.1: update download failed silently. Redirects
@@ -102,7 +109,7 @@ class TechKuraTest {
         assertTrue(Updater.httpErrorMessage(404).contains("404"))
         assertTrue(Updater.httpErrorMessage(403).contains("browser"))
         assertTrue(Updater.httpErrorMessage(503).contains("503"))
-        assertTrue(Updater.recentFeatures.first().contains("v2.2.2"))
+        assertTrue(Updater.recentFeatures.first().contains("v2.2.3"))
         // Update card: skip per version, later = session only, manual always.
         assertTrue(Updater.shouldShowUpdate("2.2.0", "", false))
         assertFalse(Updater.shouldShowUpdate("2.2.0", "2.2.0", false))
