@@ -310,7 +310,7 @@ object AppsFeed {
         return entries
             .filter { it.title.isNotBlank() && it.link.startsWith("http") }
             .filter { it.publishedAt == 0L || it.publishedAt >= cutoff }
-            .groupBy { it.link.substringBefore('?').trimEnd('/').lowercase() }
+            .groupBy { NewsStore.canonicalLink(it.link) }
             .map { (_, group) ->
                 val best = group.maxByOrNull { it.score } ?: group.first()
                 val secs = group.flatMap { it.sections }.toSet()
@@ -345,14 +345,33 @@ object AppsFeed {
             return prefs.cachedApps()
         }
         val jobs = mutableListOf<() -> List<AppEntry>>()
-        // GitHub: 3 searches (unauthenticated rate limit is per-IP;
-        // 3 calls per refresh is well inside it).
-        githubQueries(now).forEach { (section, q) ->
-            jobs += {
-                val url = "https://api.github.com/search/repositories?q=" +
-                    URLEncoder.encode(q, "UTF-8") + "&sort=stars&order=desc&per_page=30"
-                val json = Net.get(url, 15000, mapOf("Accept" to "application/vnd.github+json"))
-                if (json == null) emptyList() else parseGitHub(json, section, now)
+        // GitHub: 3 searches. Rate-limit honesty (v2.3.0): a 403/429
+        // sets a visible status + backoff instead of silent cache.
+        if (now < prefs.githubBackoffUntil) {
+            prefs.githubStatus = "GitHub limit — showing cached apps, retry after " +
+                java.text.SimpleDateFormat("HH:mm", java.util.Locale.ENGLISH)
+                    .format(java.util.Date(prefs.githubBackoffUntil))
+        } else {
+            githubQueries(now).forEach { (section, q) ->
+                jobs += {
+                    val url = "https://api.github.com/search/repositories?q=" +
+                        URLEncoder.encode(q, "UTF-8") + "&sort=stars&order=desc&per_page=30"
+                    val res = Net.getDetailed(url, 15000,
+                        mapOf("Accept" to "application/vnd.github+json"))
+                    when {
+                        res.code == 403 || res.code == 429 -> {
+                            prefs.githubBackoffUntil = now + 30L * 60 * 1000
+                            prefs.githubStatus =
+                                "GitHub limit reached — showing cached apps for now"
+                            emptyList()
+                        }
+                        res.body == null -> emptyList()
+                        else -> {
+                            prefs.githubStatus = ""
+                            parseGitHub(res.body, section, now)
+                        }
+                    }
+                }
             }
         }
         jobs += {

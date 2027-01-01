@@ -70,6 +70,22 @@ object Rss {
 
     /** Re-clean cached summaries on display: broken drop-cap fragments
      *  ("vEen"/"Een before") and awkward trailing ellipses. */
+    /** Summary quality gate: fragments / mid-word starts / too-short
+     *  summaries are hidden instead of shown broken ("Een before…"). */
+    fun summaryUsable(s: String): Boolean {
+        val t = s.trim()
+        if (t.length < 30) return false
+        val words = t.split(Regex("\\s+")).filter { it.isNotBlank() }
+        if (words.size < 5) return false
+        val first = words.first()
+        // Mid-word fragment: short lowercase start then normal casing,
+        // or a lone lowercase stub like "een"/"ing".
+        if (first.lowercase() in setOf("een", "veen", "ing", "tion", "ally", "ment")) return false
+        if (first.length <= 3 && first.all { it.isLowerCase() } &&
+            words.getOrNull(1)?.firstOrNull()?.isUpperCase() == true) return false
+        return true
+    }
+
     fun cleanSummary(s: String): String {
         var out = s.trim()
         out = out.replace(Regex("^(?:vEen|Een)(?=\\s)"), "Even")

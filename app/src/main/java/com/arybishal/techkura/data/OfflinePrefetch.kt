@@ -43,7 +43,12 @@ object OfflinePrefetch {
     }
 
     /** Download missing full-text bodies + images for [items]. */
-    fun prefetchBodiesAndImages(prefs: Prefs, items: List<NewsItem>) {
+    /** [onProgress] reports (fullBodiesCached, totalStories) so the UI
+     *  can show honest offline fill progress instead of a mystery count. */
+    fun prefetchBodiesAndImages(
+        prefs: Prefs, items: List<NewsItem>,
+        onProgress: ((Int, Int) -> Unit)? = null,
+    ) {
         val bodies = prefs.cachedBodies().toMutableMap()
         val now = System.currentTimeMillis()
         // Feed-provided full text is free: cache without a download.
@@ -67,6 +72,8 @@ object OfflinePrefetch {
             .filter { it.startsWith("http") }
             .distinct()
             .filter { prefs.cachedImageFile(it) == null }
+        onProgress?.invoke(
+            bodies.values.count { ArticleExtract.isFull(it.body.length) }, items.size)
         if (bodyTodo.isEmpty() && imageTodo.isEmpty()) {
             prefs.pruneImages(items.mapNotNull { it.imageUrl })
             return
@@ -78,6 +85,9 @@ object OfflinePrefetch {
                     val paras = try {
                         ArticleExtract.fetchFull(item.link, maxUrls = 3, timeoutMs = 10000)?.paragraphs ?: emptyList()
                     } catch (_: Exception) { emptyList() }
+                    val chars = paras.sumOf { it.length }
+                    prefs.recordExtraction(ArticleExtract.domainOf(item.link),
+                        ArticleExtract.isFull(chars), chars)
                     if (paras.isEmpty()) null
                     else item.id to paras.joinToString("\n\n")
                 }
@@ -102,7 +112,12 @@ object OfflinePrefetch {
                 } catch (_: Exception) { }
                 // Progressive: persist every 30 so offline fills steadily
                 // even if the app is closed mid-sync (300 + 300 quota).
-                if (++done % 10 == 0) prefs.saveBodies(bodies)
+                if (++done % 10 == 0) {
+                    prefs.saveBodies(bodies)
+                    onProgress?.invoke(
+                        bodies.values.count { ArticleExtract.isFull(it.body.length) },
+                        items.size)
+                }
             }
             imageFutures.forEach { future ->
                 try { future.get(60, TimeUnit.SECONDS) } catch (_: Exception) { }

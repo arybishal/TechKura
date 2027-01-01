@@ -110,6 +110,11 @@ object ArticleExtract {
     const val FULL_MIN_CHARS = 1200
     fun isFull(charCount: Int): Boolean = charCount >= FULL_MIN_CHARS
 
+    /** Host for the per-source extraction scoreboard. */
+    fun domainOf(link: String): String = try {
+        java.net.URL(link).host.removePrefix("www.").lowercase()
+    } catch (_: Exception) { "" }
+
     fun extract(htmlRaw: String): Result {
         val html = if (htmlRaw.length > 1_500_000) htmlRaw.take(1_500_000) else htmlRaw
         val ogImage = Regex("<meta[^>]*property=\"og:image\"[^>]*content=\"([^\"]+)\"").find(html)?.groupValues?.get(1)

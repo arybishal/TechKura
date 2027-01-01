@@ -28,11 +28,36 @@ object NewsStore {
 
     /** Latest-first, de-duplicated, fresh-only, quota-balanced:
      *  up to 300 AI + 300 tech stories so neither section starves offline. */
+    /** Canonical story key: normalized title (punctuation/source
+     *  suffix stripped) — same story from two feeds = one card. */
+    fun canonicalKey(item: NewsItem): String {
+        val title = item.title.lowercase()
+            .substringBefore(" - ").substringBefore(" | ")
+            .replace(Regex("[^a-z0-9 ]"), " ")
+            .replace(Regex("\\s+"), " ").trim()
+        return title.take(90)
+    }
+
+    fun canonicalLink(link: String): String =
+        link.substringBefore('?').substringBefore('#').trimEnd('/').lowercase()
+            .replace("://www.", "://")
+
+    /** One dedupe pass at ingest; every tab consumes the same list. */
+    fun dedupeItems(items: List<NewsItem>): List<NewsItem> {
+        val seenLinks = HashSet<String>(); val seenTitles = HashSet<String>()
+        return items.filter { item ->
+            val link = canonicalLink(item.link)
+            val title = canonicalKey(item)
+            val linkOk = link.isBlank() || seenLinks.add(link)
+            val titleOk = title.length < 18 || seenTitles.add(title)
+            linkOk && titleOk
+        }
+    }
+
     fun pruneItems(items: List<NewsItem>, nowMs: Long): List<NewsItem> {
-        val fresh = items.filter { isFresh(it.publishedAt, nowMs) }
+        val fresh = dedupeItems(items.filter { isFresh(it.publishedAt, nowMs) }
             .sortedByDescending { it.publishedAt }
-            .distinctBy { it.id }
-            .distinctBy { it.title.lowercase().take(80) }
+            .distinctBy { it.id })
         val ai = fresh.filter { AiClassify.isAi(it) }.take(MAX_AI_ITEMS)
         val tech = fresh.filter { !AiClassify.isAi(it) }.take(MAX_TECH_ITEMS)
         return (ai + tech).sortedByDescending { it.publishedAt }

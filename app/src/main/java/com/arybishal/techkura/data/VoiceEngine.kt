@@ -51,6 +51,13 @@ object VoicePlayer {
     var downloadPct by mutableIntStateOf(0)
     /** Last pack download/install error, shown in Voices for diagnosis. */
     var lastPackError by mutableStateOf<String?>(null)
+    /** Fired on play/pause/stop so ListenService can sync its
+     *  media session + notification (background playback). */
+    @Volatile var onPlaybackChanged: ((VoicePlayState, String) -> Unit)? = null
+    @Volatile var currentTitle: String = "TechKura article"
+    private fun notifyPlayback() {
+        try { onPlaybackChanged?.invoke(state, currentTitle) } catch (_: Throwable) { }
+    }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var job: Job? = null
@@ -156,6 +163,29 @@ object VoicePlayer {
                 return@withContext "Download incomplete ($got of ${pack.downloadBytes} bytes). " +
                     "Check internet and retry."
             }
+            // SHA-256 integrity (v2.3.0): verify against the published
+            // hash when present, else against the hash recorded on
+            // first install; a mismatch deletes the archive, never extracts.
+            val digest = java.security.MessageDigest.getInstance("SHA-256")
+            partFile.inputStream().use { input ->
+                val buf = ByteArray(64 * 1024)
+                while (true) {
+                    val n = input.read(buf); if (n < 0) break
+                    digest.update(buf, 0, n)
+                }
+            }
+            val actualSha = digest.digest().joinToString("") { "%02x".format(it) }
+            val recordedSha = try {
+                File(packDir(context, pack), ".installed").takeIf { it.exists() }
+                    ?.readLines()?.firstOrNull { it.startsWith("sha256=") }
+                    ?.removePrefix("sha256=")?.trim()
+            } catch (_: Exception) { null }
+            val expectedSha = pack.sha256 ?: recordedSha
+            if (!VoicePackLogic.hashMatches(expectedSha, actualSha)) {
+                partFile.delete()
+                return@withContext "Voice pack failed its SHA-256 check " +
+                    "(file corrupted or changed). Please download again."
+            }
             withContext(Dispatchers.Main) { onProgress(-1) }
             tmpDir.deleteRecursively(); tmpDir.mkdirs()
             // Streaming extract (low memory), strip top folder, path-safe.
@@ -203,7 +233,7 @@ object VoicePlayer {
                     "Please download again."
             }
             File(tmpDir, ".installed").writeText(
-                "pack=${pack.dirName}\nbytes=${pack.downloadBytes}\n")
+                "pack=${pack.dirName}\nbytes=${pack.downloadBytes}\nsha256=$actualSha\n")
             val dest = packDir(context, pack)
             dest.deleteRecursively()
             if (!tmpDir.renameTo(dest)) {
@@ -387,6 +417,7 @@ object VoicePlayer {
         track = null
         if (state != VoicePlayState.ERROR) state = VoicePlayState.IDLE
         currentParagraph = -2
+        notifyPlayback()
     }
 
     fun togglePause() {
@@ -400,6 +431,7 @@ object VoicePlayer {
                 try { track?.play() } catch (_: Throwable) { } }
             else -> { }
         }
+        notifyPlayback()
     }
 
     /**
@@ -409,12 +441,14 @@ object VoicePlayer {
      */
     fun speak(
         context: Context, kind: VoiceEngineKind, speaker: KokoroSpeaker,
-        chunks: List<SpeechChunk>, speed: Float,
+        chunks: List<SpeechChunk>, speed: Float, title: String = "TechKura article",
     ) {
+        currentTitle = title.ifBlank { "TechKura article" }
         stop()
         if (chunks.isEmpty()) { message = "Nothing to read in this article yet."; return }
         activeKind = kind; message = null; paused = false
         state = VoicePlayState.LOADING
+        notifyPlayback()
         val my = ++token
         val rate = VoiceStateLogic.clampSpeed(speed)
         job = scope.launch {
@@ -423,7 +457,7 @@ object VoicePlayer {
                     VoiceEngineKind.GOOGLE -> speakGoogle(context, chunks, rate, my)
                     else -> speakSherpa(context, kind, speaker, chunks, rate, my)
                 }
-                if (my == token) { state = VoicePlayState.IDLE; currentParagraph = -2 }
+                if (my == token) { state = VoicePlayState.IDLE; currentParagraph = -2; notifyPlayback() }
             } catch (e: Throwable) {
                 if (my == token) {
                     state = VoicePlayState.ERROR
@@ -433,6 +467,7 @@ object VoicePlayer {
                             "Your selected voice was kept — retry, re-download the pack, or pick Google in Voices."
                     }
                     currentParagraph = -2
+                    notifyPlayback()
                 }
             }
         }

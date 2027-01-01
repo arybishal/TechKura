@@ -34,6 +34,10 @@ object VoiceCatalog {
         val url: String,
         val downloadBytes: Long,
         val requiredFiles: List<String>,
+        /** Upstream SHA-256 when published; null = upstream publishes
+         *  none, so first install records the hash (trust-on-first-use)
+         *  and every later install/repair must match it. */
+        val sha256: String? = null,
     )
 
     // Verified 2026-12-23 via HEAD on k2-fsa/sherpa-onnx tts-models:
@@ -168,6 +172,13 @@ object VoiceSelection {
 
 /** Pure pack download/install rules, unit-tested (v1.4.2 crash fix). */
 object VoicePackLogic {
+    /** SHA-256 hex of [bytes] (pure, unit-tested). */
+    fun sha256Hex(bytes: ByteArray): String =
+        java.security.MessageDigest.getInstance("SHA-256").digest(bytes)
+            .joinToString("") { "%02x".format(it) }
+
+    fun hashMatches(expected: String?, actual: String): Boolean =
+        expected.isNullOrBlank() || expected.equals(actual, ignoreCase = true)
     fun percent(done: Long, total: Long): Int =
         if (total <= 0) 0 else (done * 100 / total).toInt().coerceIn(0, 99)
 

@@ -103,16 +103,27 @@ class Prefs(context: Context) {
         return NewsStore.pruneItems(items, System.currentTimeMillis())
     }
 
-    fun cachedBodies(): Map<String, NewsStore.CachedBody> =
-        NewsStore.pruneBodies(
+    // In-memory body index (v2.3.0 P0): decoded ONCE (callers do it
+    // on IO), then cachedBody() is a map lookup — the reader used to
+    // decode the whole bodies file on composition.
+    @Volatile private var bodyIndex: Map<String, NewsStore.CachedBody>? = null
+
+    fun cachedBodies(): Map<String, NewsStore.CachedBody> {
+        bodyIndex?.let { return it }
+        val loaded = NewsStore.pruneBodies(
             NewsStore.decodeBodies(readFile("article_bodies.json")),
             System.currentTimeMillis(), savedArticles(),
         )
+        bodyIndex = loaded
+        return loaded
+    }
 
+    /** Map lookup only after first load; never whole-file decode. */
     fun cachedBody(id: String): NewsStore.CachedBody? = cachedBodies()[id]
 
     fun saveBodies(bodies: Map<String, NewsStore.CachedBody>) {
         val pruned = NewsStore.pruneBodies(bodies, System.currentTimeMillis(), savedArticles())
+        bodyIndex = pruned
         writeFile("article_bodies.json", NewsStore.encodeBodies(pruned))
     }
 
@@ -172,6 +183,7 @@ class Prefs(context: Context) {
             try { file(it).delete() } catch (_: Exception) { }
         }
         try { imageDir().listFiles()?.forEach { it.delete() } } catch (_: Exception) { }
+        bodyIndex = emptyMap()
         sp.edit().remove("news_cache").apply()
     }
 
@@ -244,6 +256,58 @@ class Prefs(context: Context) {
     var listenSpeed: Float
         get() = sp.getFloat("listen_speed", 1f)
         set(v) = sp.edit().putFloat("listen_speed", v).apply()
+
+    // ---- v2.3.0: motion / reader / diagnostics ----
+    /** User reduced-motion toggle; system animator-scale 0 also counts. */
+    var reducedMotion: Boolean
+        get() = sp.getBoolean("reduced_motion", false)
+        set(v) = sp.edit().putBoolean("reduced_motion", v).apply()
+
+    /** Reader text scale: 0.9 / 1.0 / 1.15 / 1.3. */
+    var readerFontScale: Float
+        get() = sp.getFloat("reader_font_scale", 1f).coerceIn(0.85f, 1.4f)
+        set(v) = sp.edit().putFloat("reader_font_scale", v.coerceIn(0.85f, 1.4f)).apply()
+
+    /** Article reading position (scroll px) per article id, capped. */
+    fun readerPosition(id: String): Int = sp.getInt("reader_pos_$id", 0)
+    fun saveReaderPosition(id: String, px: Int) {
+        if (px < 0) return
+        val keys = (sp.getStringSet("reader_pos_keys", emptySet()) ?: emptySet()).toMutableSet()
+        keys.add(id)
+        val editor = sp.edit().putInt("reader_pos_$id", px)
+        if (keys.size > 60) {
+            val drop = keys.take(keys.size - 60)
+            drop.forEach { editor.remove("reader_pos_$it"); keys.remove(it) }
+        }
+        editor.putStringSet("reader_pos_keys", keys).apply()
+    }
+
+    /** Per-source full-article extraction scoreboard: domain -> "full,short,lastChars". */
+    fun recordExtraction(domain: String, full: Boolean, chars: Int) {
+        if (domain.isBlank()) return
+        val key = "extract_$domain"
+        val parts = (sp.getString(key, "") ?: "").split(",")
+        val fullCount = (parts.getOrNull(0)?.toIntOrNull() ?: 0) + if (full) 1 else 0
+        val shortCount = (parts.getOrNull(1)?.toIntOrNull() ?: 0) + if (full) 0 else 1
+        val domains = (sp.getStringSet("extract_domains", emptySet()) ?: emptySet()).toMutableSet()
+        domains.add(domain)
+        sp.edit().putString(key, "$fullCount,$shortCount,$chars")
+            .putStringSet("extract_domains", domains).apply()
+    }
+
+    fun extractionScoreboard(): List<Triple<String, Int, Int>> =
+        (sp.getStringSet("extract_domains", emptySet()) ?: emptySet()).map { d ->
+            val p = (sp.getString("extract_$d", "") ?: "").split(",")
+            Triple(d, p.getOrNull(0)?.toIntOrNull() ?: 0, p.getOrNull(1)?.toIntOrNull() ?: 0)
+        }.sortedByDescending { it.second + it.third }
+
+    /** GitHub Apps-source status, honest when rate-limited (v2.3.0). */
+    var githubStatus: String
+        get() = sp.getString("github_status", "") ?: ""
+        set(v) = sp.edit().putString("github_status", v).apply()
+    var githubBackoffUntil: Long
+        get() = sp.getLong("github_backoff_until", 0)
+        set(v) = sp.edit().putLong("github_backoff_until", v).apply()
 
     fun saveNotifiedNewsIds(ids: List<String>) {
         writeFile("notified_news.json",
