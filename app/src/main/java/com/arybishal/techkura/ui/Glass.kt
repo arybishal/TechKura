@@ -347,7 +347,7 @@ fun GlassCard(
     content: @Composable () -> Unit,
 ) {
     var m = modifier.glassTint(shape, GlassTokens.CardAlpha)
-    if (onClick != null) m = m.clickable(role = Role.Button, onClick = onClick)
+    if (onClick != null) m = m.pressable(onClick = onClick)
     Box(m) { content() }
 }
 
@@ -364,12 +364,12 @@ fun GlassPanel(
 @Composable
 fun GlassChip(label: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Box(
-        modifier.heightIn(min = 40.dp)
+        modifier.heightIn(min = Space.touchTarget)
             .then(if (selected) Modifier.clip(RoundedCornerShape(999.dp))
                 .background(GlassTokens.Accent.copy(alpha = 0.88f), RoundedCornerShape(999.dp))
                 .border(1.dp, GlassTokens.Accent, RoundedCornerShape(999.dp))
             else Modifier.glassTint(RoundedCornerShape(999.dp), GlassTokens.ChipAlpha))
-            .clickable(role = Role.Button, onClick = onClick)
+            .pressable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -395,7 +395,7 @@ fun BarIconButton(
             Modifier.size(size)
                 .glassTint(CircleShape, GlassTokens.ChipAlpha)
                 .clip(CircleShape)
-                .clickable(role = Role.Button, onClick = onClick)
+                .pressable(onClick = onClick)
                 .semantics { contentDescription = description },
             contentAlignment = Alignment.Center,
         ) {
@@ -407,7 +407,8 @@ fun BarIconButton(
                 .clip(RoundedCornerShape(10.dp)).background(TK.Red)
                 .padding(horizontal = 6.dp, vertical = 1.dp)) {
                 Text(if (badge > 99) "99+" else "$badge", color = Color.White,
-                    style = MaterialTheme.typography.labelSmall)
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFeatureSettings = "tnum"))
             }
         }
     }
@@ -430,7 +431,7 @@ fun GlassButton(
                     RoundedCornerShape(999.dp))
                 .border(1.dp, GlassTokens.Accent, RoundedCornerShape(999.dp))
             else Modifier.glassTint(RoundedCornerShape(999.dp), GlassTokens.ChipAlpha))
-            .clickable(role = Role.Button, enabled = enabled, onClick = onClick)
+            .pressable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 20.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,

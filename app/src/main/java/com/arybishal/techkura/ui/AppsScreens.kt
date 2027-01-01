@@ -28,6 +28,7 @@ import com.arybishal.techkura.data.AppsFeed
  * Actions live on the card front as icons (save / share / get app),
  * never buried in a menu (user rule 2026-12-26).
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppsScreen(state: AppState, onRefresh: () -> Unit) {
     var section by remember { mutableStateOf(state.appsSection) }
@@ -38,7 +39,11 @@ fun AppsScreen(state: AppState, onRefresh: () -> Unit) {
     Column(Modifier.fillMaxSize().padding(top = 130.dp)) {
         ChipScrollRow(chips, section) { chip -> section = chip; state.appsSection = chip }
         if (state.loadingApps) LinearProgressIndicator(Modifier.fillMaxWidth(), color = TK.Accent)
-        LazyColumn(Modifier.fillMaxSize(), state = state.appsList, contentPadding = PaddingValues(bottom = 96.dp)) {
+        androidx.compose.material3.pulltorefresh.PullToRefreshBox(
+            isRefreshing = state.loadingApps, onRefresh = onRefresh,
+            modifier = Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize(), state = state.appsList, contentPadding = PaddingValues(bottom = Space.dockClearance)) {
+            if (state.loadingApps && entries.isEmpty()) item { SkeletonList(5) }
             item {
                 GlassCard(Modifier.fillMaxWidth()
                     .padding(horizontal = 14.dp, vertical = 6.dp)) {
@@ -56,7 +61,9 @@ fun AppsScreen(state: AppState, onRefresh: () -> Unit) {
                     Text(
                         "${state.apps.size} apps & stories · last updated " +
                             timeAgo(state.prefs.lastAppsRefresh).ifBlank { "—" } +
-                            " · works offline from cache",
+                            " · works offline from cache" +
+                            state.prefs.githubStatus.takeIf { it.isNotBlank() }
+                                ?.let { "\n$it" }.orEmpty(),
                         color = TK.Muted,
                         style = MaterialTheme.typography.bodySmall)
                 }
@@ -89,6 +96,7 @@ fun AppsScreen(state: AppState, onRefresh: () -> Unit) {
                     style = MaterialTheme.typography.bodySmall, color = TK.Muted,
                     modifier = Modifier.padding(16.dp))
             }
+        }
         }
     }
 }
@@ -136,16 +144,17 @@ fun AppCard(state: AppState, entry: AppsFeed.AppEntry) {
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Box(Modifier.clip(RoundedCornerShape(999.dp)).background(TK.Accent.copy(alpha = 0.88f))
-                    .clickable { state.push(Overlay.Article(entry.toNewsItem())) }
-                    .padding(horizontal = 11.dp, vertical = 7.dp)) {
+                Box(Modifier.heightIn(min = Space.touchTarget)
+                    .clip(RoundedCornerShape(999.dp)).background(TK.Accent.copy(alpha = 0.88f))
+                    .pressable { state.push(Overlay.Article(entry.toNewsItem())) }
+                    .padding(horizontal = 14.dp, vertical = 7.dp),
+                    contentAlignment = Alignment.Center) {
                     Text("Read", color = Color.White,
                         style = MaterialTheme.typography.labelMedium, maxLines = 1)
                 }
                 FrontIconButton(Icons.Bookmark, if (saved) "Saved" else "Save",
                     tint = if (saved) TK.Accent else TK.Ink) {
-                    state.toggleSaved(entry.id)
-                    state.toast = if (saved) "Removed from Saved" else "Saved"
+                    state.toggleSavedWithUndo(entry.id)
                 }
                 FrontIconButton(Icons.Share, "Share", tint = TK.Ink) {
                     val send = Intent(Intent.ACTION_SEND).apply {
@@ -155,9 +164,10 @@ fun AppCard(state: AppState, entry: AppsFeed.AppEntry) {
                     context.startActivity(Intent.createChooser(send, "Share app"))
                 }
                 if (entry.getLink != null) {
-                    Box(Modifier.clip(RoundedCornerShape(999.dp))
+                    Box(Modifier.heightIn(min = Space.touchTarget)
+                        .clip(RoundedCornerShape(999.dp))
                         .background(GlassTokens.GlassSurface.copy(alpha = GlassTokens.ChipAlpha))
-                        .clickable {
+                        .pressable {
                             try {
                                 context.startActivity(
                                     Intent(Intent.ACTION_VIEW, Uri.parse(entry.getLink)))
@@ -165,7 +175,8 @@ fun AppCard(state: AppState, entry: AppsFeed.AppEntry) {
                                 state.toast = "Could not open link"
                             }
                         }
-                        .padding(horizontal = 10.dp, vertical = 7.dp)) {
+                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                        contentAlignment = Alignment.Center) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Download, contentDescription = "Get app",
                                 tint = TK.Accent, modifier = Modifier.size(16.dp))
@@ -179,7 +190,10 @@ fun AppCard(state: AppState, entry: AppsFeed.AppEntry) {
         }
         if (entry.imageUrl != null) {
             Spacer(Modifier.width(12.dp))
-            NetImage(entry.imageUrl, Modifier.size(64.dp).clip(RoundedCornerShape(16.dp)))
+            Box(Modifier.size(64.dp).clip(RoundedCornerShape(16.dp))
+                .background(TK.ChipBg)) {
+                NetImage(entry.imageUrl, Modifier.fillMaxSize())
+            }
         }
     }
     }
@@ -189,11 +203,14 @@ fun AppCard(state: AppState, entry: AppsFeed.AppEntry) {
 private fun FrontIconButton(
     icon: ImageVector, label: String, tint: Color, onClick: () -> Unit,
 ) {
-    Box(Modifier.size(33.dp).clip(CircleShape)
-        .background(GlassTokens.GlassSurface.copy(alpha = GlassTokens.ChipAlpha))
-        .clickable { onClick() }, contentAlignment = Alignment.Center) {
-        Icon(icon, contentDescription = label, tint = tint,
-            modifier = Modifier.size(17.dp))
+    Box(Modifier.size(Space.touchTarget).pressable { onClick() },
+        contentAlignment = Alignment.Center) {
+        Box(Modifier.size(36.dp).clip(CircleShape)
+            .background(GlassTokens.GlassSurface.copy(alpha = GlassTokens.ChipAlpha)),
+            contentAlignment = Alignment.Center) {
+            Icon(icon, contentDescription = label, tint = tint,
+                modifier = Modifier.size(18.dp))
+        }
     }
 }
 

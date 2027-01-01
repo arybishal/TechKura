@@ -23,7 +23,7 @@ object TK {
     val Bg = Color(0xFFF2F2F7)          // iOS grouped background
     val Card = Color(0xFFFFFFFF)
     val Ink = Color(0xFF111114)
-    val Muted = Color(0xFF6E6E76)
+    val Muted = Color(0xFF5A5A62) // darkened v2.3.0: >=4.5:1 on Bg at 12.5sp
     val Hairline = Color(0x1F000000)
     val ChipBg = Color(0xFFEDF0F4)
     val Green = Color(0xFF1E7B45)
@@ -34,8 +34,10 @@ object TK {
 fun TechKuraTheme(
     glassEnabled: Boolean = true,
     glassIntensity: Float = 1f,
+    reducedMotion: Boolean = false,
     content: @Composable () -> Unit,
 ) {
+    val systemReduced = systemReducedMotion()
     // Dialogs/sheets/menus inherit glass tint via the color scheme
     // (separate windows: tint only, never drawBackdrop — kit rule).
     val glassContainer =
@@ -52,19 +54,20 @@ fun TechKuraTheme(
         outline = TK.Hairline,
     )
     val type = Typography(
-        headlineMedium = TextStyle(fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold, fontSize = 26.sp, lineHeight = 31.sp),
-        titleLarge = TextStyle(fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold, fontSize = 21.sp, lineHeight = 26.sp),
-        titleMedium = TextStyle(fontWeight = FontWeight.Bold, fontSize = 16.sp, lineHeight = 21.sp),
+        headlineMedium = TextStyle(fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold, fontSize = 26.sp, lineHeight = 31.sp, letterSpacing = (-0.4).sp),
+        titleLarge = TextStyle(fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold, fontSize = 21.sp, lineHeight = 26.sp, letterSpacing = (-0.2).sp),
+        titleMedium = TextStyle(fontWeight = FontWeight.Bold, fontSize = 16.sp, lineHeight = 21.sp, letterSpacing = (-0.1).sp),
         titleSmall = TextStyle(fontWeight = FontWeight.Bold, fontSize = 14.sp, lineHeight = 18.sp),
         bodyLarge = TextStyle(fontSize = 16.sp, lineHeight = 24.sp),
         bodyMedium = TextStyle(fontSize = 14.sp, lineHeight = 20.sp),
-        bodySmall = TextStyle(fontSize = 12.5.sp, lineHeight = 17.sp),
+        bodySmall = TextStyle(fontSize = 13.sp, lineHeight = 18.sp, fontFeatureSettings = "tnum"),
         labelLarge = TextStyle(fontWeight = FontWeight.Bold, fontSize = 14.sp),
         labelMedium = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 12.sp),
         labelSmall = TextStyle(fontWeight = FontWeight.Bold, fontSize = 10.5.sp, letterSpacing = 0.8.sp),
     )
     CompositionLocalProvider(
-        LocalGlassConfig provides GlassConfig(glassEnabled, glassIntensity)
+        LocalGlassConfig provides GlassConfig(glassEnabled, glassIntensity),
+        LocalReducedMotion provides (reducedMotion || systemReduced),
     ) {
         MaterialTheme(colorScheme = scheme, typography = type, content = content)
     }

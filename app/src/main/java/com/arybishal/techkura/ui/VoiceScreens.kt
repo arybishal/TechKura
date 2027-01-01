@@ -42,7 +42,8 @@ fun VoicesScreen(state: AppState) {
             state.prefs.voiceLastError.isNotBlank())
             VoicePlayer.lastPackError = state.prefs.voiceLastError
     }
-    DisposableEffect(Unit) { onDispose { VoicePlayer.stop() } }
+    // Background playback (v2.3.0): leaving the article no longer
+    // stops Listen; notification/lockscreen controls stop it.
 
     fun sample(kind: VoiceEngineKind) {
         VoicePlayer.speak(
@@ -328,7 +329,7 @@ fun ListenBar(state: AppState, title: String, paragraphs: List<String>) {
                     if (!packReady) state.push(Overlay.Voices)
                     else VoicePlayer.speak(context, kind,
                         VoiceCatalog.speaker(state.prefs.kokoroSpeakerId),
-                        SpeechText.chunk(paragraphs, title), speed)
+                        SpeechText.chunk(paragraphs, title), speed, title)
                 }, colors = ButtonDefaults.buttonColors(containerColor = TK.Accent),
                 shape = RoundedCornerShape(999.dp),
                 modifier = Modifier.fillMaxWidth().height(54.dp)) {

@@ -10,6 +10,12 @@ import androidx.compose.ui.res.painterResource
 import com.arybishal.techkura.R
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.layout.*
@@ -99,6 +105,10 @@ class AppState(val prefs: Prefs) {
     /** "Update later" pressed: no re-ask this session, ask next open. */
     var updateDismissedThisSession by mutableStateOf(false)
     var toast by mutableStateOf<String?>(null)
+    var reducedMotion by mutableStateOf(prefs.reducedMotion)
+    var offlineProgress by mutableStateOf<Pair<Int, Int>?>(null)
+    var toastActionLabel by mutableStateOf<String?>(null)
+    var toastAction: (() -> Unit)? = null
     var glassEnabled by mutableStateOf(prefs.glassEnabled)
     var glassIntensity by mutableStateOf(prefs.glassIntensity)
     var offlineBodyIds by mutableStateOf<Set<String>>(emptySet())
@@ -123,6 +133,14 @@ class AppState(val prefs: Prefs) {
 
     fun updateInterests(v: Set<String>) { interests = v; prefs.interests = v }
     fun toggleSaved(id: String) { prefs.toggleSavedArticle(id); savedIds = prefs.savedArticles() }
+    /** Save/unsave with an Undo toast (swipe + front icon share this). */
+    fun toggleSavedWithUndo(id: String) {
+        val wasSaved = id in savedIds
+        toggleSaved(id)
+        toast = if (wasSaved) "Removed from Saved" else "Saved for offline reading"
+        toastActionLabel = "Undo"
+        toastAction = { toggleSaved(id); toast = null; toastActionLabel = null }
+    }
 }
 
 suspend fun fetchNews(state: AppState, context: android.content.Context? = null) = kotlinx.coroutines.coroutineScope {
@@ -246,7 +264,9 @@ suspend fun prefetchArticleBodies(state: AppState) {
     state.prefetchingBodies = true
     try {
         withContext(Dispatchers.IO) {
-            OfflinePrefetch.prefetchBodiesAndImages(state.prefs, state.news)
+            OfflinePrefetch.prefetchBodiesAndImages(state.prefs, state.news) { done, total ->
+                state.offlineProgress = done to total
+            }
         }
         state.refreshOfflineStats()
     } catch (_: Exception) {
@@ -288,6 +308,18 @@ fun TechKuraApp(open: String = "", articleId: String = "") {
         }
     }
     val scope = rememberCoroutineScope()
+    // Listen background playback: sync foreground service/media session.
+    DisposableEffect(context) {
+        VoicePlayer.onPlaybackChanged = { playState, title ->
+            when (playState) {
+                VoicePlayState.PLAYING, VoicePlayState.LOADING ->
+                    ListenService.start(context, title)
+                VoicePlayState.PAUSED -> ListenService.update(context)
+                else -> ListenService.stop(context)
+            }
+        }
+        onDispose { VoicePlayer.onPlaybackChanged = null }
+    }
     // Frame watchdog (ANR fix): if glass blur/lens makes frames
     // consistently slow on this phone, degrade to tint glass.
     LaunchedEffect(state.glassEnabled) {
@@ -332,7 +364,7 @@ fun TechKuraApp(open: String = "", articleId: String = "") {
         }
     }
 
-    TechKuraTheme(state.glassEnabled, state.glassIntensity) {
+    TechKuraTheme(state.glassEnabled, state.glassIntensity, state.reducedMotion) {
         Surface(Modifier.fillMaxSize(), color = TK.Bg) {
             if (!state.onboarded) {
                 Onboarding(state)
@@ -366,11 +398,28 @@ val backdrop = rememberGlassBackdrop()
             }
             state.updateInfo?.let { info -> UpdatePopup(state, info) }
             state.toast?.let { msg ->
-                LaunchedEffect(msg) { kotlinx.coroutines.delay(2600); state.toast = null }
+                LaunchedEffect(msg) {
+                    kotlinx.coroutines.delay(4200)
+                    state.toast = null; state.toastActionLabel = null; state.toastAction = null
+                }
                 Box(Modifier.fillMaxSize().padding(bottom = 104.dp), contentAlignment = Alignment.BottomCenter) {
                     GlassPanel(shape = RoundedCornerShape(999.dp)) {
-                        Text(msg, color = TK.Ink, style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(start = 18.dp, end = 8.dp, top = 6.dp, bottom = 6.dp)) {
+                            Text(msg, color = TK.Ink, style = MaterialTheme.typography.bodyMedium)
+                            val label = state.toastActionLabel
+                            val action = state.toastAction
+                            if (label != null && action != null) {
+                                Spacer(Modifier.width(8.dp))
+                                Box(Modifier.heightIn(min = Space.touchTarget)
+                                    .pressable { action() }
+                                    .padding(horizontal = 12.dp),
+                                    contentAlignment = Alignment.Center) {
+                                    Text(label, color = TK.Accent,
+                                        style = MaterialTheme.typography.labelLarge)
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -403,7 +452,7 @@ fun Masthead(state: AppState, backdrop: GlassBackdrop, onRefresh: () -> Unit) {
                     fontWeight = FontWeight.ExtraBold, fontSize = 21.sp, lineHeight = 23.sp)
                 Text("TECH \u00b7 AI \u00b7 APPS \u00b7 LAUNCHES", color = TK.Muted,
                     style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 9.sp, letterSpacing = 0.3.sp),
+                        fontSize = 10.sp, letterSpacing = 0.3.sp),
                     maxLines = 1, softWrap = false)
             }
             BarIconButton(Icons.Search, "Search news", size = 42.dp) { state.push(Overlay.Search) }
@@ -455,15 +504,19 @@ fun Masthead(state: AppState, backdrop: GlassBackdrop, onRefresh: () -> Unit) {
 fun SearchScreen(state: AppState) {
     var query by remember { mutableStateOf("") }
     val q = query.trim()
-    val newsHits = if (q.isBlank()) emptyList() else state.news.filter {
-        it.title.contains(q, true) || it.summary.contains(q, true) ||
-            it.sourceName.contains(q, true) || it.category.contains(q, true)
-    }.take(40)
-    val appHits = if (q.isBlank()) emptyList() else state.apps.filter {
-        it.title.contains(q, true) || it.summary.contains(q, true) ||
-            it.sourceName.contains(q, true) ||
-            it.sections.any { sec -> sec.contains(q, true) }
-    }.take(30)
+    val newsHits = remember(state.news, q) {
+        if (q.isBlank()) emptyList() else state.news.filter {
+            it.title.contains(q, true) || it.summary.contains(q, true) ||
+                it.sourceName.contains(q, true) || it.category.contains(q, true)
+        }.take(40)
+    }
+    val appHits = remember(state.apps, q) {
+        if (q.isBlank()) emptyList() else state.apps.filter {
+            it.title.contains(q, true) || it.summary.contains(q, true) ||
+                it.sourceName.contains(q, true) ||
+                it.sections.any { sec -> sec.contains(q, true) }
+        }.take(30)
+    }
     Column(Modifier.fillMaxSize().padding(top = 130.dp)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically) {
@@ -513,42 +566,74 @@ fun SearchScreen(state: AppState) {
 @Composable
 fun BottomNav(state: AppState, backdrop: GlassBackdrop) {
     // Floating glass dock: sibling ABOVE recorded content, real blur +
-    // lens edge bend. Drag-slide: pill indicator follows the finger
-    // without lifting, release commits the nearest tab.
+    // lens edge bend. Gesture physics (v2.3.0): 1:1 tracking while the
+    // finger is down (NO spring trailing), release spring seeded by
+    // position, flick velocity commits in flick direction, flick-back
+    // cancels, rubber-band overshoot past first/last tab, haptic snap.
     val tabs = Tab.entries
     val selIndex = tabs.indexOf(state.tab).coerceAtLeast(0)
     var dragFraction by remember { mutableStateOf<Float?>(null) }
     var dockWidthPx by remember { mutableStateOf(1f) }
-    val indicator by androidx.compose.animation.core.animateFloatAsState(
-        targetValue = dragFraction ?: selIndex.toFloat(),
-        animationSpec = androidx.compose.animation.core.spring(
-            dampingRatio = 0.75f, stiffness = 420f),
+    val haptic = rememberHaptic()
+    val reduced = LocalReducedMotion.current
+    val animated by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = selIndex.toFloat(),
+        animationSpec = if (reduced) androidx.compose.animation.core.tween(0)
+            else androidx.compose.animation.core.spring(
+                dampingRatio = 0.75f, stiffness = 420f),
         label = "dockIndicator")
+    // While dragging the indicator IS the finger position (1:1).
+    val indicator = dragFraction ?: animated
     fun fractionAt(xPx: Float): Float {
         val itemW = dockWidthPx / tabs.size
-        return (xPx / itemW - 0.5f).coerceIn(0f, (tabs.size - 1).toFloat())
+        val raw = xPx / itemW - 0.5f
+        val max = (tabs.size - 1).toFloat()
+        // Rubber-band: progressive resistance past the ends.
+        return when {
+            raw < 0f -> raw * 0.35f
+            raw > max -> max + (raw - max) * 0.35f
+            else -> raw
+        }
     }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
         BoxWithConstraints(
             Modifier.fillMaxWidth().navigationBarsPadding()
                 .padding(horizontal = 20.dp, vertical = 12.dp)
-                .height(60.dp)
+                .heightIn(min = 60.dp)
                 .glassSurface(backdrop, RoundedCornerShape(999.dp))
                 .onSizeChanged {
                     dockWidthPx = it.width.toFloat().coerceAtLeast(1f)
                 }
                 .pointerInput(tabs.size) {
+                    val tracker = VelocityTracker()
                     detectHorizontalDragGestures(
-                        onDragStart = { dragFraction = fractionAt(it.x) },
+                        onDragStart = {
+                            tracker.resetTracking()
+                            tracker.addPosition(
+                                System.nanoTime() / 1_000_000, it)
+                            dragFraction = fractionAt(it.x)
+                        },
                         onHorizontalDrag = { change, _ ->
                             change.consume()
+                            tracker.addPosition(
+                                change.uptimeMillis, change.position)
                             dragFraction = fractionAt(change.position.x)
                         },
                         onDragEnd = {
-                            val target = kotlin.math.round(
-                                dragFraction ?: selIndex.toFloat()).toInt()
+                            val velocity = try {
+                                tracker.calculateVelocity().x
+                            } catch (_: Exception) { 0f }
+                            val current = dragFraction ?: selIndex.toFloat()
+                            val target = when {
+                                velocity > Motion.DOCK_FLICK_VELOCITY ->
+                                    (kotlin.math.floor(current).toInt() + 1)
+                                velocity < -Motion.DOCK_FLICK_VELOCITY ->
+                                    kotlin.math.ceil(current).toInt() - 1
+                                else -> kotlin.math.round(current).toInt()
+                            }.coerceIn(0, tabs.size - 1)
                             dragFraction = null
-                            state.goTab(tabs[target.coerceIn(0, tabs.size - 1)])
+                            if (target != selIndex) haptic()
+                            state.goTab(tabs[target])
                         },
                         onDragCancel = { dragFraction = null },
                     )
@@ -556,9 +641,14 @@ fun BottomNav(state: AppState, backdrop: GlassBackdrop) {
                 .padding(horizontal = 8.dp),
             contentAlignment = Alignment.CenterStart,
         ) {
-            val itemW = (maxWidth - 0.dp) / tabs.size
+            val itemW = maxWidth / tabs.size
+            val density = androidx.compose.ui.platform.LocalDensity.current
             Box(
-                Modifier.offset(x = itemW * indicator + 5.dp)
+                Modifier.graphicsLayer {
+                        translationX = with(density) {
+                            (itemW * indicator + 5.dp).toPx()
+                        }
+                    }
                     .width(itemW - 10.dp).height(44.dp)
                     .clip(RoundedCornerShape(999.dp))
                     .background(TK.Accent.copy(alpha = GlassTokens.SelectedAlpha),
@@ -574,12 +664,16 @@ fun BottomNav(state: AppState, backdrop: GlassBackdrop) {
                     Column(
                         Modifier.weight(1f).heightIn(min = 52.dp)
                             .clip(RoundedCornerShape(999.dp))
-                            .clickable { state.goTab(t) }
+                            .semantics {
+                                contentDescription = t.label
+                                selected = sel
+                            }
+                            .pressable { state.goTab(t) }
                             .padding(vertical = 6.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center,
                     ) {
-                        Icon(t.icon, contentDescription = t.label,
+                        Icon(t.icon, contentDescription = null,
                             tint = if (sel) TK.Accent else Color(0xFF3A3A3C),
                             modifier = Modifier.size(24.dp))
                         Text(t.label,
@@ -680,6 +774,32 @@ fun Onboarding(state: AppState) {
 
 @Composable
 fun NewsRow(state: AppState, item: NewsItem, showThumb: Boolean = true) {
+    // Swipe right to save/unsave with Undo toast (v2.3.0); card
+    // follows the finger 1:1 and springs back on release.
+    var swipeX by remember(item.id) { mutableFloatStateOf(0f) }
+    val haptic = rememberHaptic()
+    Box(Modifier.fillMaxWidth()
+        .graphicsLayer { translationX = swipeX }
+        .pointerInput(item.id) {
+            detectHorizontalDragGestures(
+                onHorizontalDrag = { change, dragAmount ->
+                    // Only claim clearly-horizontal rightward swipes so
+                    // vertical scrolling and dock drags stay untouched.
+                    if (swipeX > 0f || dragAmount > 6f) {
+                        change.consume()
+                        swipeX = (swipeX + dragAmount).coerceIn(0f, 220f)
+                    }
+                },
+                onDragEnd = {
+                    if (swipeX > 160f) {
+                        haptic()
+                        state.toggleSavedWithUndo(item.id)
+                    }
+                    swipeX = 0f
+                },
+                onDragCancel = { swipeX = 0f },
+            )
+        }) {
     GlassCard(
         modifier = Modifier.fillMaxWidth()
             .padding(horizontal = 14.dp, vertical = 6.dp),
@@ -714,42 +834,65 @@ fun NewsRow(state: AppState, item: NewsItem, showThumb: Boolean = true) {
             }
             Spacer(Modifier.height(4.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Read \u203a", color = TK.Accent,
-                    style = MaterialTheme.typography.labelMedium,
-                    modifier = Modifier.clickable { state.push(Overlay.Article(item)) }
-                        .padding(vertical = 6.dp, horizontal = 2.dp))
+                Box(Modifier.heightIn(min = Space.touchTarget)
+                    .pressable { state.push(Overlay.Article(item)) }
+                    .padding(horizontal = 4.dp),
+                    contentAlignment = Alignment.CenterStart) {
+                    Text("Read \u203a", color = TK.Accent,
+                        style = MaterialTheme.typography.labelMedium)
+                }
                 Spacer(Modifier.weight(1f))
                 val ctx = LocalContext.current
                 val saved = item.id in state.savedIds
-                Box(Modifier.size(36.dp).clip(RoundedCornerShape(999.dp))
-                    .background(TK.Accent.copy(alpha = 0.10f))
-                    .clickable { state.toggleSaved(item.id)
-                        state.toast = if (saved) "Removed from Saved" else "Saved" },
+                Box(Modifier.size(Space.touchTarget)
+                    .pressable { state.toggleSavedWithUndo(item.id) },
                     contentAlignment = Alignment.Center) {
-                    Icon(Icons.Bookmark, contentDescription = if (saved) "Saved" else "Save",
-                        tint = if (saved) TK.Accent else TK.Ink, modifier = Modifier.size(18.dp))
+                    Box(Modifier.size(36.dp).clip(RoundedCornerShape(999.dp))
+                        .background(TK.Accent.copy(alpha = 0.10f)),
+                        contentAlignment = Alignment.Center) {
+                        Icon(Icons.Bookmark, contentDescription = if (saved) "Saved, tap to remove" else "Save article",
+                            tint = if (saved) TK.Accent else TK.Ink, modifier = Modifier.size(18.dp))
+                    }
                 }
-                Spacer(Modifier.width(6.dp))
-                Box(Modifier.size(36.dp).clip(RoundedCornerShape(999.dp))
-                    .background(TK.Accent.copy(alpha = 0.10f))
-                    .clickable {
+                Box(Modifier.size(Space.touchTarget)
+                    .pressable {
                         val send = Intent(Intent.ACTION_SEND).apply {
                             type = "text/plain"
                             putExtra(Intent.EXTRA_TEXT, "${item.title}\n${item.link}")
                         }
                         ctx.startActivity(Intent.createChooser(send, "Share article"))
                     }, contentAlignment = Alignment.Center) {
-                    Icon(Icons.Share, contentDescription = "Share",
-                        tint = TK.Ink, modifier = Modifier.size(18.dp))
+                    Box(Modifier.size(36.dp).clip(RoundedCornerShape(999.dp))
+                        .background(TK.Accent.copy(alpha = 0.10f)),
+                        contentAlignment = Alignment.Center) {
+                        Icon(Icons.Share, contentDescription = "Share article",
+                            tint = TK.Ink, modifier = Modifier.size(18.dp))
+                    }
                 }
             }
         }
         if (showThumb && item.imageUrl != null) {
             Spacer(Modifier.width(12.dp))
-            NetImage(item.imageUrl, Modifier.size(84.dp).clip(RoundedCornerShape(16.dp)), showPlaceholder = false)
+            // Reserved 84dp media slot: card height never jumps when
+            // the photo arrives (layout-shift rule).
+            Box(Modifier.size(84.dp).clip(RoundedCornerShape(16.dp))
+                .background(TK.ChipBg)) {
+                NetImage(item.imageUrl, Modifier.fillMaxSize(), showPlaceholder = false)
+            }
         }
     }
     }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun PullRefresh(state: AppState, onRefresh: () -> Unit, content: @Composable () -> Unit) {
+    androidx.compose.material3.pulltorefresh.PullToRefreshBox(
+        isRefreshing = state.loadingNews,
+        onRefresh = onRefresh,
+        modifier = Modifier.fillMaxSize(),
+    ) { content() }
 }
 
 @Composable
@@ -764,17 +907,10 @@ fun HomeScreen(state: AppState, onRefresh: () -> Unit) {
     val topAi = remember(digest, hero) { digest.topStories.firstOrNull { it.id != hero?.id } }
     val latest = remember(news, hero, topAi) {
         news.filter { it.id != hero?.id && it.id != topAi?.id }.take(12) }
-    LazyColumn(Modifier.fillMaxSize(), state = state.homeList, contentPadding = PaddingValues(top = 130.dp, bottom = 96.dp)) {
+    PullRefresh(state, onRefresh) {
+    LazyColumn(Modifier.fillMaxSize(), state = state.homeList, contentPadding = PaddingValues(top = Space.mastheadClearance, bottom = Space.dockClearance)) {
         item {
-            if (state.loadingNews && news.isEmpty()) {
-                Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        CircularProgressIndicator(color = TK.Accent)
-                        Spacer(Modifier.height(12.dp))
-                        Text("Loading live data…", color = TK.Muted)
-                    }
-                }
-            }
+            if (state.loadingNews && news.isEmpty()) SkeletonList(4)
             state.newsError?.let { err ->
                 Column(Modifier.fillMaxWidth().background(Color.White).padding(20.dp)) {
                     Text(err, color = TK.Ink)
@@ -857,6 +993,7 @@ fun HomeScreen(state: AppState, onRefresh: () -> Unit) {
                 modifier = Modifier.padding(16.dp))
         }
     }
+    }
 }
 
 @Composable
@@ -880,8 +1017,11 @@ fun NewsScreen(state: AppState, onRefresh: () -> Unit) {
                 }
             }
         }
-        LazyColumn(Modifier.fillMaxSize(), state = state.newsList, contentPadding = PaddingValues(bottom = 96.dp)) {
+        PullRefresh(state, onRefresh) {
+        LazyColumn(Modifier.fillMaxSize(), state = state.newsList, contentPadding = PaddingValues(bottom = Space.dockClearance)) {
+            if (state.loadingNews && filtered.isEmpty()) item { SkeletonList(5) }
             items(filtered, key = { it.id }) { item -> NewsRow(state, item) }
+        }
         }
     }
 }
@@ -909,6 +1049,16 @@ fun ArticleScreen(state: AppState, item: NewsItem) {
     }
     var loadFailed by remember(item.id) { mutableStateOf(false) }
     var retryTick by remember(item.id) { mutableStateOf(0) }
+    var fontScale by remember { mutableFloatStateOf(state.prefs.readerFontScale) }
+    val readerScroll = rememberScrollState()
+    // Resume reading position (v2.3.0).
+    LaunchedEffect(item.id) {
+        val pos = state.prefs.readerPosition(item.id)
+        if (pos > 0) readerScroll.scrollTo(pos)
+    }
+    DisposableEffect(item.id) {
+        onDispose { state.prefs.saveReaderPosition(item.id, readerScroll.value) }
+    }
     val scope = rememberCoroutineScope()
     // A cached/feed description is NOT the full article: whenever the
     // text on hand is short, fetch the original page and extract full.
@@ -917,6 +1067,12 @@ fun ArticleScreen(state: AppState, item: NewsItem) {
             loading = true; loadFailed = false
             val fetched = withContext(Dispatchers.IO) {
                 ArticleExtract.fetchFull(item.link)
+            }
+            withContext(Dispatchers.IO) {
+                state.prefs.recordExtraction(
+                    ArticleExtract.domainOf(item.link),
+                    fetched != null && ArticleExtract.isFull(fetched.charCount),
+                    fetched?.charCount ?: 0)
             }
             if (fetched != null) {
                 val res = fetched
@@ -944,8 +1100,21 @@ fun ArticleScreen(state: AppState, item: NewsItem) {
             IconButton(onClick = { state.popOverlay() }) { Icon(Icons.Back, "Back", tint = TK.Ink) }
             Text(item.sourceName, style = MaterialTheme.typography.titleSmall, color = TK.Accent,
                 modifier = Modifier.weight(1f))
-            IconButton(onClick = { state.toggleSaved(item.id) }) {
+            IconButton(onClick = { state.toggleSavedWithUndo(item.id) }) {
                 Icon(Icons.Bookmark, "Save", tint = if (item.id in state.savedIds) TK.Accent else TK.Muted)
+            }
+            // Reader text size A- / A+ (front controls, persisted).
+            Box(Modifier.size(Space.touchTarget).pressable {
+                    fontScale = (fontScale - 0.15f).coerceAtLeast(0.85f)
+                    state.prefs.readerFontScale = fontScale
+                }, contentAlignment = Alignment.Center) {
+                Text("A-", color = TK.Muted, style = MaterialTheme.typography.labelLarge)
+            }
+            Box(Modifier.size(Space.touchTarget).pressable {
+                    fontScale = (fontScale + 0.15f).coerceAtMost(1.4f)
+                    state.prefs.readerFontScale = fontScale
+                }, contentAlignment = Alignment.Center) {
+                Text("A+", color = TK.Muted, style = MaterialTheme.typography.titleMedium)
             }
             IconButton(onClick = {
                 clipboard.setText(AnnotatedString(
@@ -961,10 +1130,12 @@ fun ArticleScreen(state: AppState, item: NewsItem) {
             }) { Icon(Icons.Share, "Share", tint = TK.Muted) }
         }
         ListenBar(state, item.title, paragraphs)
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        Column(Modifier.fillMaxSize().verticalScroll(readerScroll),
+            horizontalAlignment = Alignment.CenterHorizontally) {
             if (!heroImage.isNullOrBlank()) NetImage(heroImage, Modifier.fillMaxWidth().height(230.dp), showPlaceholder = false, zoom = 1.28f, alignment = Alignment.TopCenter)
             SelectionContainer {
-            Column(Modifier.padding(18.dp)) {
+            // Max reading measure 680dp (tablet/LDPlayer lines stay readable).
+            Column(Modifier.widthIn(max = 680.dp).fillMaxWidth().padding(18.dp)) {
                 Text("${item.category.uppercase()} · ${item.sourceName.uppercase()} · ${timeAgo(item.publishedAt).uppercase()}",
                     style = MaterialTheme.typography.labelSmall, color = TK.Accent)
                 Spacer(Modifier.height(8.dp))
@@ -978,11 +1149,10 @@ fun ArticleScreen(state: AppState, item: NewsItem) {
                 }
                 Spacer(Modifier.height(14.dp))
                 if (loading) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        CircularProgressIndicator(color = TK.Navy, modifier = Modifier.size(20.dp))
-                        Spacer(Modifier.width(10.dp))
-                        Text("Loading full article…", color = TK.Muted)
-                    }
+                    Text("Loading full article…", color = TK.Muted,
+                        style = MaterialTheme.typography.bodySmall)
+                    Spacer(Modifier.height(10.dp))
+                    if (paragraphs.isEmpty()) SkeletonList(3)
                     Spacer(Modifier.height(14.dp))
                 }
                 if (paragraphs.sumOf { it.length } < ArticleExtract.FULL_MIN_CHARS &&
@@ -1018,7 +1188,9 @@ fun ArticleScreen(state: AppState, item: NewsItem) {
                             val speaking = VoicePlayer.currentParagraph == paraIndex &&
                                 (VoicePlayer.state == VoicePlayState.PLAYING ||
                                     VoicePlayer.state == VoicePlayState.PAUSED)
-                            Text(para, style = MaterialTheme.typography.bodyLarge,
+                            Text(para, style = MaterialTheme.typography.bodyLarge.copy(
+                                    fontSize = (16f * fontScale).sp,
+                                    lineHeight = (25f * fontScale).sp),
                                 color = TK.Ink,
                                 modifier = if (speaking) Modifier
                                     .clip(RoundedCornerShape(6.dp))
@@ -1084,7 +1256,9 @@ fun AiScreen(state: AppState, onRefresh: () -> Unit) {
     Column(Modifier.fillMaxSize().padding(top = 130.dp)) {
         ChipScrollRow(AiClassify.categories, category) { cat -> category = cat; state.aiCategory = cat }
         if (state.loadingNews) LinearProgressIndicator(Modifier.fillMaxWidth(), color = TK.Accent)
-        LazyColumn(Modifier.fillMaxSize(), state = state.aiList, contentPadding = PaddingValues(bottom = 96.dp)) {
+        PullRefresh(state, onRefresh) {
+        LazyColumn(Modifier.fillMaxSize(), state = state.aiList, contentPadding = PaddingValues(bottom = Space.dockClearance)) {
+            if (state.loadingNews && aiNews.isEmpty()) item { SkeletonList(5) }
             if (category == "All") {
                 item {
                     SelectionContainer {
@@ -1156,6 +1330,7 @@ fun AiScreen(state: AppState, onRefresh: () -> Unit) {
                     style = MaterialTheme.typography.bodySmall, color = TK.Muted,
                     modifier = Modifier.padding(16.dp))
             }
+        }
         }
     }
 }
@@ -1288,6 +1463,22 @@ fun SettingsScreen(state: AppState) {
                     },
                     valueRange = 0.4f..1.6f,
                 )
+                Spacer(Modifier.height(10.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Reduce motion", style = MaterialTheme.typography.titleSmall, color = TK.Ink)
+                        Text("No press/dock animation (system animator-off also counts)",
+                            style = MaterialTheme.typography.bodySmall, color = TK.Muted)
+                    }
+                    GlassSwitch(state.reducedMotion, { v ->
+                        state.reducedMotion = v; state.prefs.reducedMotion = v
+                    }, "Reduce motion")
+                }
+                if (GlassPerf.degraded) {
+                    Spacer(Modifier.height(8.dp))
+                    Text("Glass watchdog: blur degraded to tint on this phone to keep scrolling smooth.",
+                        style = MaterialTheme.typography.bodySmall, color = TK.Amber)
+                }
             }
         }
         SectionHeader("Your Topics")
@@ -1472,6 +1663,66 @@ fun SettingsScreen(state: AppState) {
             }
         }
         }
+        SectionHeader("Diagnostics")
+        GlassCard(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp)) {
+            Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                val progress = state.offlineProgress
+                Text(
+                    if (state.prefetchingBodies && progress != null)
+                        "Offline fill: ${progress.first} full articles of ${progress.second} stories…"
+                    else "Offline fill: ${state.offlineBodyIds.size} full articles saved",
+                    style = MaterialTheme.typography.titleSmall, color = TK.Ink)
+                if (state.prefetchingBodies && progress != null && progress.second > 0) {
+                    Spacer(Modifier.height(8.dp))
+                    LinearProgressIndicator(
+                        progress = { progress.first.toFloat() / progress.second },
+                        modifier = Modifier.fillMaxWidth(), color = TK.Accent)
+                }
+                Spacer(Modifier.height(10.dp))
+                Text("Last news check: " +
+                    timeAgo(state.prefs.lastNewsNotifyCheck).ifBlank { "not yet" } +
+                    " · last refresh " + timeAgo(state.prefs.lastNewsRefresh).ifBlank { "—" },
+                    style = MaterialTheme.typography.bodySmall, color = TK.Muted)
+                val gh = state.prefs.githubStatus
+                if (gh.isNotBlank()) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(gh, style = MaterialTheme.typography.bodySmall, color = TK.Amber)
+                }
+                Spacer(Modifier.height(12.dp))
+                Text("Full-article extraction by source", style = MaterialTheme.typography.titleSmall, color = TK.Ink)
+                val board = remember { state.prefs.extractionScoreboard().take(8) }
+                if (board.isEmpty()) {
+                    Text("No extraction attempts recorded yet.",
+                        style = MaterialTheme.typography.bodySmall, color = TK.Muted)
+                } else board.forEach { (domain, full, short) ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+                        Text(domain, style = MaterialTheme.typography.bodySmall,
+                            color = TK.Ink, modifier = Modifier.weight(1f), maxLines = 1)
+                        Text("$full full · $short short",
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontFeatureSettings = "tnum"), color = TK.Muted)
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                Text("Crash / hang log", style = MaterialTheme.typography.titleSmall, color = TK.Ink)
+                val diagContext = LocalContext.current
+                var crashTick by remember { mutableIntStateOf(0) }
+                val crashRaw = remember(crashTick) { CrashLog.read(diagContext) }
+                SelectionContainer {
+                    Text(if (crashRaw.isBlank()) "No crashes recorded on this phone."
+                         else crashRaw.take(1600),
+                        style = MaterialTheme.typography.bodySmall, color = TK.Muted)
+                }
+                if (crashRaw.isNotBlank()) {
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(onClick = {
+                        CrashLog.clear(diagContext); crashTick++
+                    }, shape = RoundedCornerShape(8.dp)) {
+                        Text("Clear crash log", color = TK.Accent)
+                    }
+                }
+            }
+        }
         SectionHeader("About Data")
         GlassCard(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp)) {
             Column(Modifier.fillMaxWidth().padding(16.dp)) {
@@ -1578,13 +1829,39 @@ fun UpdatePopup(state: AppState, info: UpdateInfo) {
     }
     BackHandler(enabled = !downloading) { dismissLater() }
 
+    var sheetDragY by remember { mutableFloatStateOf(0f) }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val sheetMaxHeight = maxHeight * 0.86f
-        // Scrim: tap outside = Update later (never while downloading).
-        Box(Modifier.fillMaxSize().background(Color(0x66000000))
+        // Scrim alpha follows drag progress; tap outside = Update later.
+        val scrimAlpha = (0.4f * (1f - (sheetDragY / 600f).coerceIn(0f, 1f)))
+        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = scrimAlpha))
             .clickable(enabled = !downloading) { dismissLater() })
         Column(
             Modifier.align(Alignment.BottomCenter)
+                .graphicsLayer { translationY = sheetDragY }
+                .pointerInput(downloading) {
+                    if (downloading) return@pointerInput
+                    val tracker = VelocityTracker()
+                    detectVerticalDragGestures(
+                        onDragStart = { tracker.resetTracking() },
+                        onVerticalDrag = { change, dragAmount ->
+                            // Only downward sheet drags; upward rubber-bands.
+                            change.consume()
+                            tracker.addPosition(change.uptimeMillis, change.position)
+                            sheetDragY = if (sheetDragY + dragAmount < 0f)
+                                (sheetDragY + dragAmount) * 0.35f
+                            else sheetDragY + dragAmount
+                        },
+                        onDragEnd = {
+                            val velocity = try { tracker.calculateVelocity().y }
+                                catch (_: Exception) { 0f }
+                            if (sheetDragY > 220f ||
+                                velocity > Motion.SHEET_DISMISS_VELOCITY) dismissLater()
+                            sheetDragY = 0f
+                        },
+                        onDragCancel = { sheetDragY = 0f },
+                    )
+                }
                 .fillMaxWidth()
                 .widthIn(max = 560.dp)
                 .heightIn(max = sheetMaxHeight)

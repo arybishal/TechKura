@@ -24,9 +24,19 @@ import androidx.compose.ui.unit.dp
 import com.arybishal.techkura.data.Net
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.util.concurrent.ConcurrentHashMap
 
-private val bitmapCache = ConcurrentHashMap<String, androidx.compose.ui.graphics.ImageBitmap>()
+// LRU bitmap cache (v2.3.0): evict oldest only, never clear-all
+// (clear-all at >48 caused re-decode jank while scrolling).
+private val bitmapCache = object :
+    LinkedHashMap<String, androidx.compose.ui.graphics.ImageBitmap>(64, 0.75f, true) {
+    override fun removeEldestEntry(
+        eldest: MutableMap.MutableEntry<String, androidx.compose.ui.graphics.ImageBitmap>?,
+    ): Boolean = size > 48
+}
+@Synchronized private fun bitmapGet(url: String) = bitmapCache[url]
+@Synchronized private fun bitmapPut(url: String, bmp: androidx.compose.ui.graphics.ImageBitmap) {
+    bitmapCache[url] = bmp
+}
 
 /** Decode with downsampling so big hero images cannot OOM the app. */
 private fun decodeSampled(bytes: ByteArray): androidx.compose.ui.graphics.ImageBitmap? {
@@ -45,7 +55,7 @@ private fun decodeSampled(bytes: ByteArray): androidx.compose.ui.graphics.ImageB
 @Composable
 fun NetImage(url: String?, modifier: Modifier = Modifier, contentScale: ContentScale = ContentScale.Crop, showPlaceholder: Boolean = true, zoom: Float = 1.16f, alignment: Alignment = Alignment.Center) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    var bmp by remember(url) { mutableStateOf(url?.let { bitmapCache[it] }) }
+    var bmp by remember(url) { mutableStateOf(url?.let { bitmapGet(it) }) }
     LaunchedEffect(url) {
         if (url.isNullOrBlank() || bmp != null) return@LaunchedEffect
         val loaded = withContext(Dispatchers.IO) {
@@ -61,10 +71,7 @@ fun NetImage(url: String?, modifier: Modifier = Modifier, contentScale: ContentS
                 bytes?.let { decodeSampled(it) }
             } catch (_: Exception) { null }
         }
-        if (loaded != null) {
-            if (bitmapCache.size > 48) bitmapCache.clear()
-            bitmapCache[url] = loaded; bmp = loaded
-        }
+        if (loaded != null) { bitmapPut(url, loaded); bmp = loaded }
     }
     val b = bmp
     if (b != null) {
@@ -94,8 +101,14 @@ fun SectionHeader(title: String, action: String? = null, onAction: (() -> Unit)?
         Text(title.uppercase(), style = MaterialTheme.typography.labelSmall, color = TK.Ink,
             modifier = Modifier.weight(1f))
         if (action != null && onAction != null) {
-            Text(action, color = TK.Accent, style = MaterialTheme.typography.labelMedium,
-                modifier = Modifier.clickable { onAction() }.padding(4.dp))
+            // 48dp touch target, compact visual (v2.3.0).
+            Box(Modifier.heightIn(min = Space.touchTarget)
+                .pressable { onAction() }
+                .padding(horizontal = 8.dp),
+                contentAlignment = Alignment.Center) {
+                Text(action, color = TK.Accent,
+                    style = MaterialTheme.typography.labelMedium)
+            }
         }
     }
 }
@@ -155,9 +168,23 @@ fun EllipsisText(text: String, style: androidx.compose.ui.text.TextStyle, maxLin
     Text(text, style = style, color = color, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
 }
 
-/** Cached summaries re-cleaned on every display (v2.2.3). */
-fun displaySummary(raw: String): String =
-    com.arybishal.techkura.data.Rss.cleanSummary(raw)
+/** Cached summaries re-cleaned on display (v2.2.3) + quality gate
+ *  (v2.3.0): broken fragments hide instead of showing. */
+fun displaySummary(raw: String): String {
+    val cleaned = com.arybishal.techkura.data.Rss.cleanSummary(raw)
+    return if (com.arybishal.techkura.data.Rss.summaryUsable(cleaned)) cleaned else ""
+}
+
+/** Correct plurals for counts (break-ui): 1 story / 2 stories. */
+fun plural(count: Int, one: String, many: String): String =
+    "$count ${if (count == 1) one else many}"
+
+/** Grouped/tabular count: 1234 -> 1.2k, 999 -> 999. */
+fun compactCount(n: Int): String = when {
+    n < 1000 -> "$n"
+    n < 1_000_000 -> "%.1fk".format(n / 1000.0).replace(".0k", "k")
+    else -> "%.1fM".format(n / 1_000_000.0).replace(".0M", "M")
+}
 
 /** Chip row that scrolls horizontally with a right fade + chevron hint. */
 @Composable
