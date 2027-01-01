@@ -109,7 +109,7 @@ class TechKuraTest {
         assertTrue(Updater.httpErrorMessage(404).contains("404"))
         assertTrue(Updater.httpErrorMessage(403).contains("browser"))
         assertTrue(Updater.httpErrorMessage(503).contains("503"))
-        assertTrue(Updater.recentFeatures.first().contains("v2.2.5"))
+        assertTrue(Updater.recentFeatures.first().contains("v2.3.0"))
         // Update card: skip per version, later = session only, manual always.
         assertTrue(Updater.shouldShowUpdate("2.2.0", "", false))
         assertFalse(Updater.shouldShowUpdate("2.2.0", "2.2.0", false))
@@ -447,5 +447,75 @@ class TechKuraTest {
         assertTrue(AppsFeed.feeds.all { it.source.feedUrl.startsWith("https://") })
         assertEquals(5, AppsFeed.sections.size)
         assertEquals(3, AppsFeed.githubQueries(now).size)
+    }
+
+    @Test fun canonicalDedupeAcrossFeeds() {
+        val now = System.currentTimeMillis()
+        fun item(id: String, title: String, link: String, source: String) =
+            NewsItem(id, title, "summary text here", "", null, link, source, "Tech", now)
+        val items = listOf(
+            item("1", "OpenAI launches GPT-5 model - TechCrunch",
+                "https://www.example.com/story?utm_source=rss", "TechCrunch"),
+            item("2", "OpenAI launches GPT-5 model",
+                "https://example.com/story", "Other"),
+            item("3", "OpenAI launches GPT-5 model!",
+                "https://other.example.net/different", "Third"),
+            item("4", "Galaxy S27 Ultra camera leak reveals new sensor",
+                "https://example.com/galaxy", "Gadgets"),
+        )
+        val deduped = NewsStore.dedupeItems(items)
+        assertEquals(2, deduped.size)
+        assertEquals("1", deduped[0].id)
+    }
+
+    @Test fun classifierFixturesFromRealMislabels() {
+        val now = System.currentTimeMillis()
+        fun item(title: String, source: String = "Gadgets 360", cat: String = "Gadgets") =
+            NewsItem(title.hashCode().toString(), title, "", "", null,
+                "https://example.com/x", source, cat, now)
+        // Gadgets list must NOT be a model launch (v2.2.4 screenshot).
+        assertFalse(AiClassify.isLaunch(item(
+            "Most Innovative and Unique Gadgets Launched in 2026: Ray-Ban Meta Glasses, Asus laptops")))
+        assertTrue(AiClassify.isLaunch(item(
+            "OpenAI launches GPT-5.2 with faster reasoning", "OpenAI", "AI")))
+        assertTrue(AiClassify.isLaunch(item(
+            "Google releases Gemini 3 model for developers", "Google AI", "AI")))
+        assertFalse(AiClassify.isLaunch(item(
+            "Claude pricing changes for enterprise teams", "The Decoder", "AI")))
+        assertEquals(LaunchFeed.Kind.UPCOMING,
+            LaunchFeed.classify("Galaxy S27 Ultra launch date tipped for January"))
+    }
+
+    @Test fun summaryGateAndWorstCaseData() {
+        assertFalse(Rss.summaryUsable("Een before the event started today ok"))
+        assertFalse(Rss.summaryUsable("Short"))
+        assertFalse(Rss.summaryUsable(""))
+        assertTrue(Rss.summaryUsable(
+            "The new phone brings a bigger battery and a brighter display for everyone."))
+        // Worst-case titles: very long, CJK, emoji-first, RTL-ish.
+        val now = System.currentTimeMillis()
+        val items = listOf(
+            NewsItem("a", "x".repeat(400), "", "", null, "https://e.com/a", "S", "Tech", now),
+            NewsItem("b", "深海探索 DeepSeek 新模型发布", "", "", null, "https://e.com/b", "S", "AI", now),
+            NewsItem("c", "🚀 Launch day", "", "", null, "https://e.com/c", "S", "Tech", now),
+        )
+        assertEquals(3, NewsStore.pruneItems(items, now).size)
+        assertTrue(NewsStore.canonicalKey(items[1]).isNotBlank())
+    }
+
+    @Test fun voicePackSha256() {
+        // Known vector: sha256("abc").
+        assertEquals(
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+            VoicePackLogic.sha256Hex("abc".toByteArray()))
+        assertTrue(VoicePackLogic.hashMatches(null, "anything"))
+        assertTrue(VoicePackLogic.hashMatches("ABC", "abc"))
+        assertFalse(VoicePackLogic.hashMatches("abc", "def"))
+    }
+
+    @Test fun extractionDomainAndScoreboardKeys() {
+        assertEquals("gadgets360.com",
+            ArticleExtract.domainOf("https://www.gadgets360.com/story/1"))
+        assertEquals("", ArticleExtract.domainOf("not a url"))
     }
 }
