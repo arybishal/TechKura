@@ -10,13 +10,19 @@ sheet in translucent tint, blue accent, red logo only. Settings glass
 on/off + intensity; Android <12 translucent fallback.
 Logo lock: Red 3 (red, white K in smartphone outline + spark).
 
-## Features (v2.2.3)
+## Features (v2.3.0)
 - News & blogs only — pricing removed completely in v2.0.0 (no store
   prices, price watch, deals, calculators or country picker).
 - Automated phone launches: Upcoming + Recently Launched are built
   live from launch/rumour news (Google News search RSS + tech feeds),
   classified and grouped by device with source + date, refreshed on
-  open and with the news check, cached offline with last-updated.
+  open and with the news check, cached offline with last-updated. v2.3.0 adds press feedback, 1:1 dock
+drag/flick, pull-to-refresh, swipe-to-save with Undo, skeletons,
+48dp targets, Reduce motion, reader text size + resume, Listen
+background playback (media session), voice-pack SHA-256 verify,
+Settings Diagnostics (offline progress, extraction scoreboard,
+GitHub limit status, crash/hang log), canonical dedupe, DESIGN.md
++ RELEASE_CHECKLIST.md. See RELEASE_NOTES_v2.3.0.md.
   No hardcoded device list.
 - Home: top story, Today in AI, live launches, trending apps, latest
   news. Tabs: Home | News | AI | Apps | More.
@@ -56,8 +62,7 @@ presented as confirmed).
 
 ## Build
 JDK 17 + Android SDK 37.2 + AGP 9.1.1 + Kotlin 2.4.10 + Gradle 9.3.1,
-offline cache (Backdrop 2.0.2 + Shapes 1.2.1 AARs vendored in app/libs,
-Apache-2.0, from Maven Central — mirror has no kyant artifacts):
+offline cache (kyant AARs removed in v2.3.0, unused since v2.2.3):
 ```
 # NOTE: Gradle daemon IPC dies in this VM; run GradleMain in-process with JVM
 # opts exactly matching org.gradle.jvmargs, plus the file-mirror init script
