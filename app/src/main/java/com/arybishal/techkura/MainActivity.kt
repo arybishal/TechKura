@@ -6,6 +6,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import com.arybishal.techkura.data.CrashLog
 import com.arybishal.techkura.ui.Notify
 import com.arybishal.techkura.ui.TechKuraApp
 
@@ -17,6 +18,7 @@ class MainActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
         )
         // Non-essential startup work must never block/crash launch.
+        try { CrashLog.install(this) } catch (_: Throwable) { }
         try { Notify.scheduleNewsChecks(this) } catch (_: Exception) { }
         val open = intent?.getStringExtra("open") ?: ""
         val articleId = intent?.getStringExtra("articleId") ?: ""
