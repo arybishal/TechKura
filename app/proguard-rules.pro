@@ -8,10 +8,6 @@
 -keep class org.apache.commons.lang3.** { *; }
 # commons-lang3 references JDK-only MethodHandleProxies (unused on Android)
 -dontwarn java.lang.invoke.MethodHandleProxies
-# Liquid Glass Backdrop (Kyant0, Apache-2.0): keep glass classes in dex
--keep class com.kyant.backdrop.** { *; }
--keep class com.kyant.shapes.** { *; }
--dontwarn com.kyant.**
 # R8 optimization pass OOMs in the shared build VM with Compose 1.12;
 # shrink + obfuscate still run.
 -dontoptimize

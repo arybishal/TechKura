@@ -26,8 +26,8 @@ android {
         targetSdk = 35
         // arm64 phones + x86_64 emulators (LDPlayer): sherpa-onnx voice libs
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
-        versionCode = 21
-        versionName = "2.2.5"
+        versionCode = 22
+        versionName = "2.3.0"
     }
     signingConfigs {
         if (hasReleaseKeystore) {
@@ -48,7 +48,7 @@ android {
                             else signingConfigs.getByName("debug")
         }
     }
-    lint { checkReleaseBuilds = false; abortOnError = false }
+    lint { checkReleaseBuilds = true; abortOnError = false; baseline = file("lint-baseline.xml") }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
 
     buildFeatures { compose = true; buildConfig = true }
@@ -75,11 +75,8 @@ dependencies {
     // (v1.4.2 shipped the jars in the repo but never linked them -> NoClassDefFoundError)
     implementation(files("libs/commons-io-2.16.1.jar"))
     implementation(files("libs/commons-lang3-3.14.0.jar"))
-    // Kyant0 AndroidLiquidGlass Backdrop 2.0.2 (Apache-2.0), vendored AARs
-    // from Maven Central (io.github.kyant0:backdrop-android:2.0.2 +
-    // shapes-android:1.2.1) — offline mirror has no kyant artifacts.
-    implementation(files("libs/backdrop-android-2.0.2.aar"))
-    implementation(files("libs/shapes-android-1.2.1.aar"))
+    // Kyant0 backdrop/shapes AARs removed in v2.3.0: unused since the
+    // FileSpace-exact glass (v2.2.3) replaced them; smaller APK.
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
 }
