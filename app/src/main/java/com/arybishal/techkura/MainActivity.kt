@@ -20,6 +20,15 @@ class MainActivity : ComponentActivity() {
         // Non-essential startup work must never block/crash launch.
         try { CrashLog.install(this) } catch (_: Throwable) { }
         try { Notify.scheduleNewsChecks(this) } catch (_: Exception) { }
+        // v2.3.1 audio removed: delete downloaded voice packs + prefs once.
+        Thread {
+            try {
+                java.io.File(filesDir, "voices").deleteRecursively()
+                getSharedPreferences("techkura", MODE_PRIVATE).edit()
+                    .remove("voice_kind").remove("kokoro_speaker")
+                    .remove("voice_last_error").remove("listen_speed").apply()
+            } catch (_: Throwable) { }
+        }.start()
         val open = intent?.getStringExtra("open") ?: ""
         val articleId = intent?.getStringExtra("articleId") ?: ""
         setContent { TechKuraApp(open, articleId) }
