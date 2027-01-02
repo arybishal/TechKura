@@ -109,7 +109,7 @@ class TechKuraTest {
         assertTrue(Updater.httpErrorMessage(404).contains("404"))
         assertTrue(Updater.httpErrorMessage(403).contains("browser"))
         assertTrue(Updater.httpErrorMessage(503).contains("503"))
-        assertTrue(Updater.recentFeatures.first().contains("v2.3.0"))
+        assertTrue(Updater.recentFeatures.first().contains("v2.3.1"))
         // Update card: skip per version, later = session only, manual always.
         assertTrue(Updater.shouldShowUpdate("2.2.0", "", false))
         assertFalse(Updater.shouldShowUpdate("2.2.0", "2.2.0", false))
@@ -235,101 +235,13 @@ class TechKuraTest {
         assertTrue(ld.paragraphs[0].startsWith("First full paragraph"))
     }
 
-    @Test fun speechChunkingKeepsParagraphIndexAndSkipsImages() {
-        val paras = listOf(
-            "## Camera and display",
-            "[img]https://img.example.com/x.jpg",
-            "The phone launches in January. It has a big battery. " +
-                "Price starts at two thousand dirhams in the UAE stores.",
-            "\u2022 Key point about charging speed and wireless charging here",
-        )
-        val chunks = SpeechText.chunk(paras, "Galaxy S26 leak")
-        assertEquals(-1, chunks[0].paragraphIndex)
-        assertEquals("Galaxy S26 leak", chunks[0].text)
-        assertTrue(chunks.any { it.paragraphIndex == 0 && it.text == "Camera and display" })
-        assertTrue(chunks.none { it.paragraphIndex == 1 })
-        assertTrue(chunks.any { it.paragraphIndex == 2 && "big battery" in it.text })
-        assertTrue(chunks.any { it.paragraphIndex == 3 && it.text.startsWith("Key point") })
-        assertTrue(chunks.all { it.text.length <= 280 })
-        // Long paragraph splits into multiple bounded chunks.
-        val long = SpeechText.chunk(listOf("Sentence number one is here. ".repeat(40)))
-        assertTrue(long.size > 3)
-        assertTrue(long.all { it.text.length <= 280 && it.paragraphIndex == 0 })
-        assertTrue(SpeechText.chunk(emptyList()).isEmpty())
-    }
 
-    @Test fun voiceSelectionLogic() {
-        // Persisted value round-trips; junk/missing falls back to Google.
-        assertEquals(VoiceEngineKind.KOKORO, VoiceSelection.parse("KOKORO"))
-        assertEquals(VoiceEngineKind.PIPER, VoiceSelection.parse("PIPER"))
-        assertEquals(VoiceEngineKind.GOOGLE, VoiceSelection.parse(null))
-        assertEquals(VoiceEngineKind.GOOGLE, VoiceSelection.parse("bogus"))
-        // Downloaded pack is selectable; not-yet-downloaded is not.
-        assertTrue(VoiceSelection.canSelect(VoiceEngineKind.KOKORO, true, true))
-        assertFalse(VoiceSelection.canSelect(VoiceEngineKind.KOKORO, false, true))
-        assertTrue(VoiceSelection.canSelect(VoiceEngineKind.GOOGLE, false, false))
-        // Download auto-selects; deleting selected falls back explicitly.
-        assertEquals(VoiceEngineKind.PIPER, VoiceSelection.afterDownload(VoiceEngineKind.PIPER))
-        assertEquals(VoiceEngineKind.GOOGLE,
-            VoiceSelection.afterDelete(VoiceEngineKind.KOKORO, VoiceEngineKind.KOKORO))
-        assertEquals(VoiceEngineKind.KOKORO,
-            VoiceSelection.afterDelete(VoiceEngineKind.PIPER, VoiceEngineKind.KOKORO))
-        // Listen uses selected voice, never silently the default.
-        assertEquals(VoiceEngineKind.KOKORO,
-            VoiceSelection.listenKind(VoiceEngineKind.KOKORO, true, true))
-        assertEquals(null, VoiceSelection.listenKind(VoiceEngineKind.KOKORO, false, true))
-        assertEquals(VoiceEngineKind.GOOGLE,
-            VoiceSelection.listenKind(VoiceEngineKind.GOOGLE, false, false))
-        // Pack completeness includes espeak data + lexicons (generate needs them).
-        assertTrue(VoiceCatalog.kokoroPack.requiredFiles.contains("espeak-ng-data/phondata"))
-        assertTrue(VoiceCatalog.kokoroPack.requiredFiles.contains("lexicon-us-en.txt"))
-        assertTrue(VoiceCatalog.piperPack.requiredFiles.contains("espeak-ng-data/phondata"))
-    }
 
-    @Test fun voicePackLogic() {
-        // Resume/percent/space rules (v1.4.2 download-crash fix).
-        assertEquals(0, VoicePackLogic.percent(0, 100))
-        assertEquals(50, VoicePackLogic.percent(50, 100))
-        assertEquals(99, VoicePackLogic.percent(100, 100))
-        assertEquals(0L, VoicePackLogic.resumeFrom(0, 100))
-        assertEquals(40L, VoicePackLogic.resumeFrom(40, 100))
-        assertEquals(0L, VoicePackLogic.resumeFrom(100, 100))
-        assertEquals(0L, VoicePackLogic.resumeFrom(150, 100))
-        assertTrue(VoicePackLogic.spaceNeeded(100_000_000, 0) > 200_000_000)
-        assertTrue(VoicePackLogic.spaceNeeded(100_000_000, 90_000_000) <
-            VoicePackLogic.spaceNeeded(100_000_000, 0))
-        // Required files verified against the real tarball listings
-        // (piper 397 entries, kokoro 417 entries, 2026-12-24).
-        assertEquals(listOf("model.onnx", "voices.bin", "tokens.txt",
-            "espeak-ng-data/phondata", "lexicon-us-en.txt", "lexicon-gb-en.txt"),
-            VoiceCatalog.kokoroPack.requiredFiles)
-        assertEquals(listOf("en_GB-alan-medium.onnx", "tokens.txt",
-            "espeak-ng-data/phondata"), VoiceCatalog.piperPack.requiredFiles)
-    }
 
-    @Test fun voiceStateLogic() {
-        assertEquals(VoicePlayState.PAUSED,
-            VoiceStateLogic.afterToggle(VoicePlayState.PLAYING))
-        assertEquals(VoicePlayState.PLAYING,
-            VoiceStateLogic.afterToggle(VoicePlayState.PAUSED))
-        assertEquals(VoicePlayState.IDLE,
-            VoiceStateLogic.afterToggle(VoicePlayState.IDLE))
-        assertTrue(VoiceStateLogic.canUse(VoiceEngineKind.GOOGLE, false, false))
-        assertTrue(VoiceStateLogic.canUse(VoiceEngineKind.KOKORO, true, true))
-        assertFalse(VoiceStateLogic.canUse(VoiceEngineKind.KOKORO, false, true))
-        assertFalse(VoiceStateLogic.canUse(VoiceEngineKind.PIPER, true, false))
-        assertEquals(0.75f, VoiceStateLogic.clampSpeed(0.5f), 0f)
-        assertEquals(1.5f, VoiceStateLogic.clampSpeed(2f), 0f)
-        // Catalog: verified pack sizes + speaker ids
-        assertEquals(349_886_476L, VoiceCatalog.kokoroPack.downloadBytes)
-        assertEquals(67_220_121L, VoiceCatalog.piperPack.downloadBytes)
-        assertEquals(31, VoiceCatalog.speaker(31).id)
-        assertEquals(3, VoiceCatalog.speaker(999).id.let { VoiceCatalog.speaker(3).id })
-    }
 
 
     @Test fun allIconsBuildWithoutCrash() {
-        val icons = listOf(Icons.Home, Icons.News, Icons.Spark, Icons.Phone, Icons.Compare, Icons.Settings, Icons.Search, Icons.Bell, Icons.Back, Icons.Bookmark, Icons.Share, Icons.Copy, Icons.Refresh, Icons.Play, Icons.Pause, Icons.Stop, Icons.Apps, Icons.External, Icons.Download)
+        val icons = listOf(Icons.Home, Icons.News, Icons.Spark, Icons.Phone, Icons.Compare, Icons.Settings, Icons.Search, Icons.Bell, Icons.Back, Icons.Bookmark, Icons.Share, Icons.Copy, Icons.Refresh, Icons.Apps, Icons.External, Icons.Download)
         assertTrue(icons.all { it.viewportWidth > 0f })
     }
 
@@ -503,15 +415,6 @@ class TechKuraTest {
         assertTrue(NewsStore.canonicalKey(items[1]).isNotBlank())
     }
 
-    @Test fun voicePackSha256() {
-        // Known vector: sha256("abc").
-        assertEquals(
-            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
-            VoicePackLogic.sha256Hex("abc".toByteArray()))
-        assertTrue(VoicePackLogic.hashMatches(null, "anything"))
-        assertTrue(VoicePackLogic.hashMatches("ABC", "abc"))
-        assertFalse(VoicePackLogic.hashMatches("abc", "def"))
-    }
 
     @Test fun extractionDomainAndScoreboardKeys() {
         assertEquals("gadgets360.com",
