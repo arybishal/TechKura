@@ -25,9 +25,9 @@ data class UpdateInfo(val versionName: String, val features: List<String>, val a
 object Updater {
     const val MANIFEST_URL = "https://api.github.com/repos/arybishal/TechKura/releases/latest"
 
-    val recentFeatures = listOf(
+    val recentFeatures = listOf(         "v2.3.1: audio/Listen feature removed completely — smaller, lighter app; downloaded voice packs deleted on upgrade",         "Plain icons: no circle background/border on masthead, card and More icons (48dp tap area kept)",
         "v2.3.0: press feedback, 1:1 dock drag with flick switch, pull-to-refresh, swipe-to-save with Undo, skeletons",
-        "Reader A-/A+ text size + resume position; Listen background playback with lockscreen controls; voice pack SHA-256 check",
+        "Reader A-/A+ text size + resume position",
         "Settings Diagnostics: offline fill progress, extraction scoreboard, GitHub limit status, crash/hang log",
         "Dedupe across tabs, broken summaries hidden, 48dp targets, Reduce motion, smaller APK, memory body index",
         "v2.2.5: hang/ANR fix \u2014 cache loads off main thread, prefetch capped, glass frame watchdog auto-degrades to tint if slow",
@@ -47,7 +47,7 @@ object Updater {
         "Masthead no longer covers filter chips; Home hero picks a story with a photo, no big TK placeholder",
         "Duplicate stories removed: Today in AI and AI lists no longer repeat the top story",
         "v2.2.0: Liquid Glass everywhere \u2014 floating glass dock and masthead with real blur and lens edge bend",
-        "Glass cards, chips, search, Listen bar, dialogs and update sheet in translucent glass; blue accent, red logo",
+        "Glass cards, chips, search, dialogs and update sheet in translucent glass; blue accent, red logo",
         "Settings: Liquid Glass on/off and intensity slider; older Android gets translucent fallback automatically",
         "v2.1.0: new Apps tab \u2014 trending, new, open-source and useful Android apps, found live",
         "Apps automation: GitHub, Product Hunt, APKMirror, F-Droid and app blogs searched on open and in background, cached offline",
@@ -59,7 +59,7 @@ object Updater {
         "Recently Launched is automatic too \u2014 no outdated coming-soon list ever",
         "AI tab now pulls 21 verified AI sources: OpenAI, DeepMind, Hugging Face, Wired AI, MarkTechPost, Unite.AI, Synced and more",
         "Full articles fixed: stronger extraction plus AMP fallback, stories open complete instead of summaries",
-        "Listen to news: 3 voices \u2014 Google Indian English, Kokoro offline, Piper offline",
+        
         "Offline 300 tech + 300 AI full articles with images, copyable text",
         "Latest-news notifications every 2h/3h with quiet hours",
     )
