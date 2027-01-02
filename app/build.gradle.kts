@@ -24,10 +24,10 @@ android {
         applicationId = appId
         minSdk = 26
         targetSdk = 35
-        // arm64 phones + x86_64 emulators (LDPlayer): sherpa-onnx voice libs
+        // arm64 phones + x86_64 emulators (LDPlayer)
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
-        versionCode = 22
-        versionName = "2.3.0"
+        versionCode = 23
+        versionName = "2.3.1"
     }
     signingConfigs {
         if (hasReleaseKeystore) {
@@ -66,15 +66,6 @@ dependencies {
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3:1.5.0-alpha26")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
-    // sherpa-onnx 1.12.23 classes (Apache-2.0) + native libs in jniLibs
-    // (arm64-v8a + x86_64 only, extracted from the official AAR);
-    // commons-compress (Apache-2.0) extracts downloaded voice packs.
-    implementation(files("libs/sherpa-onnx-1.12.23-classes.jar"))
-    implementation(files("libs/commons-compress-1.26.2.jar"))
-    // commons-compress runtime deps — MUST be implementation, not just in libs/
-    // (v1.4.2 shipped the jars in the repo but never linked them -> NoClassDefFoundError)
-    implementation(files("libs/commons-io-2.16.1.jar"))
-    implementation(files("libs/commons-lang3-3.14.0.jar"))
     // Kyant0 backdrop/shapes AARs removed in v2.3.0: unused since the
     // FileSpace-exact glass (v2.2.3) replaced them; smaller APK.
     testImplementation("junit:junit:4.13.2")
