@@ -379,7 +379,7 @@ fun GlassChip(label: String, selected: Boolean, modifier: Modifier = Modifier, o
     }
 }
 
-/** Glass icon button inside bars/cards: FileSpace chip tint circle. */
+/** Plain icon button (no circle bg/border, user order v2.3.1); 48dp hitbox. */
 @Composable
 fun BarIconButton(
     icon: ImageVector,
@@ -390,17 +390,16 @@ fun BarIconButton(
     size: Dp = 48.dp,
     onClick: () -> Unit,
 ) {
-    Box(modifier.size(size)) {
+    val hit = maxOf(size, 48.dp)
+    Box(modifier.size(hit)) {
         Box(
-            Modifier.size(size)
-                .glassTint(CircleShape, GlassTokens.ChipAlpha)
-                .clip(CircleShape)
+            Modifier.size(hit)
                 .pressable(onClick = onClick)
                 .semantics { contentDescription = description },
             contentAlignment = Alignment.Center,
         ) {
             Icon(icon, contentDescription = null, tint = tint ?: TK.Ink,
-                modifier = Modifier.size(size * 0.52f))
+                modifier = Modifier.size(24.dp))
         }
         if (badge > 0) {
             Box(Modifier.align(Alignment.TopEnd).padding(top = 2.dp, end = 2.dp)

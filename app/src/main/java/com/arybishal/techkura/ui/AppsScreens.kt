@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -205,12 +204,8 @@ private fun FrontIconButton(
 ) {
     Box(Modifier.size(Space.touchTarget).pressable { onClick() },
         contentAlignment = Alignment.Center) {
-        Box(Modifier.size(36.dp).clip(CircleShape)
-            .background(GlassTokens.GlassSurface.copy(alpha = GlassTokens.ChipAlpha)),
-            contentAlignment = Alignment.Center) {
-            Icon(icon, contentDescription = label, tint = tint,
-                modifier = Modifier.size(18.dp))
-        }
+        Icon(icon, contentDescription = label, tint = tint,
+            modifier = Modifier.size(22.dp))
     }
 }
 

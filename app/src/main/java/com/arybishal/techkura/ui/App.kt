@@ -65,7 +65,6 @@ sealed interface Overlay {
     data object Saved : Overlay
     data object Notifications : Overlay
     data object Search : Overlay
-    data object Voices : Overlay
 }
 
 class AppState(val prefs: Prefs) {
@@ -308,18 +307,6 @@ fun TechKuraApp(open: String = "", articleId: String = "") {
         }
     }
     val scope = rememberCoroutineScope()
-    // Listen background playback: sync foreground service/media session.
-    DisposableEffect(context) {
-        VoicePlayer.onPlaybackChanged = { playState, title ->
-            when (playState) {
-                VoicePlayState.PLAYING, VoicePlayState.LOADING ->
-                    ListenService.start(context, title)
-                VoicePlayState.PAUSED -> ListenService.update(context)
-                else -> ListenService.stop(context)
-            }
-        }
-        onDispose { VoicePlayer.onPlaybackChanged = null }
-    }
     // Frame watchdog (ANR fix): if glass blur/lens makes frames
     // consistently slow on this phone, degrade to tint glass.
     LaunchedEffect(state.glassEnabled) {
@@ -381,7 +368,6 @@ val backdrop = rememberGlassBackdrop()
                             Overlay.Saved -> SavedScreen(state)
                             Overlay.Notifications -> NotificationsScreen(state)
                             Overlay.Search -> SearchScreen(state)
-                            Overlay.Voices -> VoicesScreen(state)
                             null -> when (state.tab) {
                                 Tab.Home -> HomeScreen(state) { scope.launch { fetchNews(state, context) } }
                                 Tab.AI -> AiScreen(state) { scope.launch { fetchNews(state, context) } }
@@ -847,12 +833,8 @@ fun NewsRow(state: AppState, item: NewsItem, showThumb: Boolean = true) {
                 Box(Modifier.size(Space.touchTarget)
                     .pressable { state.toggleSavedWithUndo(item.id) },
                     contentAlignment = Alignment.Center) {
-                    Box(Modifier.size(36.dp).clip(RoundedCornerShape(999.dp))
-                        .background(TK.Accent.copy(alpha = 0.10f)),
-                        contentAlignment = Alignment.Center) {
-                        Icon(Icons.Bookmark, contentDescription = if (saved) "Saved, tap to remove" else "Save article",
-                            tint = if (saved) TK.Accent else TK.Ink, modifier = Modifier.size(18.dp))
-                    }
+                    Icon(Icons.Bookmark, contentDescription = if (saved) "Saved, tap to remove" else "Save article",
+                        tint = if (saved) TK.Accent else TK.Ink, modifier = Modifier.size(22.dp))
                 }
                 Box(Modifier.size(Space.touchTarget)
                     .pressable {
@@ -862,12 +844,8 @@ fun NewsRow(state: AppState, item: NewsItem, showThumb: Boolean = true) {
                         }
                         ctx.startActivity(Intent.createChooser(send, "Share article"))
                     }, contentAlignment = Alignment.Center) {
-                    Box(Modifier.size(36.dp).clip(RoundedCornerShape(999.dp))
-                        .background(TK.Accent.copy(alpha = 0.10f)),
-                        contentAlignment = Alignment.Center) {
-                        Icon(Icons.Share, contentDescription = "Share article",
-                            tint = TK.Ink, modifier = Modifier.size(18.dp))
-                    }
+                    Icon(Icons.Share, contentDescription = "Share article",
+                        tint = TK.Ink, modifier = Modifier.size(22.dp))
                 }
             }
         }
@@ -1129,7 +1107,6 @@ fun ArticleScreen(state: AppState, item: NewsItem) {
                 context.startActivity(Intent.createChooser(send, "Share article"))
             }) { Icon(Icons.Share, "Share", tint = TK.Muted) }
         }
-        ListenBar(state, item.title, paragraphs)
         Column(Modifier.fillMaxSize().verticalScroll(readerScroll),
             horizontalAlignment = Alignment.CenterHorizontally) {
             if (!heroImage.isNullOrBlank()) NetImage(heroImage, Modifier.fillMaxWidth().height(230.dp), showPlaceholder = false, zoom = 1.28f, alignment = Alignment.TopCenter)
@@ -1170,7 +1147,7 @@ fun ArticleScreen(state: AppState, item: NewsItem) {
                     }
                     Spacer(Modifier.height(8.dp))
                 }
-                paragraphs.forEachIndexed { paraIndex, para ->
+                paragraphs.forEach { para ->
                     when {
                         para.startsWith("[img]") -> {
                             NetImage(para.removePrefix("[img]"),
@@ -1185,18 +1162,10 @@ fun ArticleScreen(state: AppState, item: NewsItem) {
                             Spacer(Modifier.height(10.dp))
                         }
                         else -> {
-                            val speaking = VoicePlayer.currentParagraph == paraIndex &&
-                                (VoicePlayer.state == VoicePlayState.PLAYING ||
-                                    VoicePlayer.state == VoicePlayState.PAUSED)
                             Text(para, style = MaterialTheme.typography.bodyLarge.copy(
                                     fontSize = (16f * fontScale).sp,
                                     lineHeight = (25f * fontScale).sp),
-                                color = TK.Ink,
-                                modifier = if (speaking) Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(TK.Accent.copy(alpha = 0.14f))
-                                    .padding(horizontal = 6.dp, vertical = 3.dp)
-                                else Modifier)
+                                color = TK.Ink)
                             Spacer(Modifier.height(14.dp))
                         }
                     }
@@ -1344,8 +1313,6 @@ fun MoreScreen(state: AppState) {
             Icons.Bell) { state.push(Overlay.Notifications) },
         menuRow("Saved", "Saved articles, viewable offline",
             Icons.Bookmark) { state.push(Overlay.Saved) },
-        menuRow("Listen Voices", "Sample Google Indian, Kokoro, Piper \u2014 pick your voice",
-            Icons.Speaker) { state.push(Overlay.Voices) },
         menuRow("Settings", "Topics, updates, offline data, recent features",
             Icons.Settings) { state.push(Overlay.Settings) },
     )
@@ -1358,19 +1325,18 @@ fun MoreScreen(state: AppState) {
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 @Composable
                 fun shortcut(label: String, icon: ImageVector, action: () -> Unit) {
-                    GlassCard(modifier = Modifier.weight(1f), onClick = action) {
-                        Column(Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                    Column(Modifier.weight(1f).heightIn(min = Space.touchTarget)
+                        .pressable(onClick = action).padding(vertical = 12.dp),
                             horizontalAlignment = Alignment.CenterHorizontally) {
                             Icon(icon, contentDescription = label, tint = TK.Accent,
                                 modifier = Modifier.size(24.dp))
                             Spacer(Modifier.height(6.dp))
                             Text(label, style = MaterialTheme.typography.labelMedium,
                                 color = TK.Ink, maxLines = 1, softWrap = false)
-                        }
                     }
                 }
                 shortcut("Search", Icons.Search) { state.push(Overlay.Search) }
-                shortcut("Voices", Icons.Speaker) { state.push(Overlay.Voices) }
+                shortcut("Saved", Icons.Bookmark) { state.push(Overlay.Saved) }
                 shortcut(if (checking) "Checking" else "Update", Icons.Refresh) {
                     if (!checking) { checking = true; scope.launch {
                         val info = Updater.check(); checking = false
@@ -1378,8 +1344,7 @@ fun MoreScreen(state: AppState) {
                         else state.toast = "You are on the latest version."
                     } }
                 }
-                GlassCard(modifier = Modifier.weight(1f)) {
-                    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                Column(Modifier.weight(1f).padding(vertical = 8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally) {
                         GlassSwitch(state.glassEnabled, { v ->
                             state.glassEnabled = v; state.prefs.glassEnabled = v
@@ -1387,7 +1352,6 @@ fun MoreScreen(state: AppState) {
                         Spacer(Modifier.height(4.dp))
                         Text("Glass", style = MaterialTheme.typography.labelMedium,
                             color = TK.Ink, maxLines = 1, softWrap = false)
-                    }
                 }
             }
         }
@@ -1400,11 +1364,7 @@ fun MoreScreen(state: AppState) {
             ) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 16.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(44.dp).clip(RoundedCornerShape(14.dp))
-                    .background(TK.Accent.copy(alpha = 0.12f)),
-                    contentAlignment = Alignment.Center) {
-                    Icon(icon, null, tint = TK.Accent, modifier = Modifier.size(24.dp))
-                }
+                Icon(icon, null, tint = TK.Accent, modifier = Modifier.size(26.dp))
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
                     Text(title, style = MaterialTheme.typography.titleMedium, color = TK.Ink)
@@ -1498,22 +1458,6 @@ fun SettingsScreen(state: AppState) {
                 }
                 Hairline()
             }
-        }
-        }
-        SectionHeader("Listen Voices")
-        GlassCard(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp)) {
-            Column(Modifier.fillMaxWidth()) {
-            Row(Modifier.fillMaxWidth().clickable { state.push(Overlay.Voices) }
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("News reading voice", style = MaterialTheme.typography.titleMedium, color = TK.Ink)
-                    Text("Google Indian English, Kokoro offline, Piper offline \u2014 sample and pick",
-                        style = MaterialTheme.typography.bodySmall, color = TK.Muted)
-                }
-                Text("\u203a", color = TK.Muted, style = MaterialTheme.typography.titleLarge)
-            }
-            Hairline()
         }
         }
         SectionHeader("Update")
