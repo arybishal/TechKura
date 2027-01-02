@@ -5,12 +5,12 @@ Package `com.arybishal.techkura`. Download the latest APK from
 [GitHub Releases](https://github.com/arybishal/TechKura/releases).
 Design: light/white editorial + iPhone Liquid Glass (v2.2.3, LiquidGlassKit v2):
 floating glass dock + masthead (real backdrop blur/lens, crash-safe topology,
-max two real-blur surfaces), glass cards/chips/search/Listen/dialogs/update
+max two real-blur surfaces), glass cards/chips/search/dialogs/update
 sheet in translucent tint, blue accent, red logo only. Settings glass
 on/off + intensity; Android <12 translucent fallback.
 Logo lock: Red 3 (red, white K in smartphone outline + spark).
 
-## Features (v2.3.0)
+## Features (v2.3.1)
 - News & blogs only — pricing removed completely in v2.0.0 (no store
   prices, price watch, deals, calculators or country picker).
 - Automated phone launches: Upcoming + Recently Launched are built
@@ -18,11 +18,10 @@ Logo lock: Red 3 (red, white K in smartphone outline + spark).
   classified and grouped by device with source + date, refreshed on
   open and with the news check, cached offline with last-updated. v2.3.0 adds press feedback, 1:1 dock
 drag/flick, pull-to-refresh, swipe-to-save with Undo, skeletons,
-48dp targets, Reduce motion, reader text size + resume, Listen
-background playback (media session), voice-pack SHA-256 verify,
+48dp targets, Reduce motion, reader text size + resume,
 Settings Diagnostics (offline progress, extraction scoreboard,
 GitHub limit status, crash/hang log), canonical dedupe, DESIGN.md
-+ RELEASE_CHECKLIST.md. See RELEASE_NOTES_v2.3.0.md.
++ RELEASE_CHECKLIST.md. Audio/Listen removed in v2.3.1 (plain icons, no circles). See RELEASE_NOTES_v2.3.1.md.
   No hardcoded device list.
 - Home: top story, Today in AI, live launches, trending apps, latest
   news. Tabs: Home | News | AI | Apps | More.
@@ -46,8 +45,6 @@ GitHub limit status, crash/hang log), canonical dedupe, DESIGN.md
   __NEXT_DATA__ extraction + AMP/output variants, retry when short),
   copyable text, front save/share icons on every news card;
   Offline ready only when full body cached.
-- Listen to news: Google Indian English, Kokoro offline, Piper offline
-  voices to sample and pick; play/pause/stop, speed, paragraph highlight.
 - Latest-news notifications every 2h/3h/off, quiet hours, inbox.
 - Onboarding/Settings topic picks; auto update check on open via
   GitHub Releases with a bottom-sheet update card (version +

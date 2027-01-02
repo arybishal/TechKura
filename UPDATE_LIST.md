@@ -203,3 +203,12 @@
 - Full-article extraction strengthened (all routes longest-wins,
   AMP/output variants, __NEXT_DATA__), Offline ready = full body only,
   reader Retry + Open original on summary-only. See RELEASE_NOTES_v2.2.3.md.
+
+## v2.3.1 (2027-01-02)
+- Audio/Listen feature removed completely (reader Listen, Voices
+  screens/settings/shortcut, ListenService/MediaSession + foreground
+  permissions, voice engine + native libs + pack extractor jars);
+  downloaded voice packs deleted on upgrade. Plain icons: no circle
+  background/border on masthead/card/More icon buttons (48dp hitbox,
+  press feedback, badge kept); glass bars unchanged.
+  See RELEASE_NOTES_v2.3.1.md.

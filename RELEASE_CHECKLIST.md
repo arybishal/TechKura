@@ -17,7 +17,7 @@ Before any APK:
 - [ ] Banned implementation word absent from UI/docs (grep).
 - [ ] Cold start, tab switching, dock drag/flick, pull-to-refresh,
       sheet drag, back one-step, onboarding Skip/Get started.
-- [ ] Airplane mode: every tab, reader, Listen, search, saved.
+- [ ] Airplane mode: every tab, reader, search, saved.
 - [ ] Font scale 1.3/2.0, landscape, small width: no clipping.
 - [ ] Repo source matches APK (full upload, verify raw files);
       release asset sha256 verified on the release page.
